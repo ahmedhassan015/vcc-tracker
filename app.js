@@ -75,9 +75,17 @@ const ACCESS={
  Certificates:['dash','chat','ir','cert','issues','tasks','notes','settings'],
  Planning:['dash','ir','plan','chat','rfi','issues','e1','e2','po','meet','notes','settings'],
  Viewer:['dash','chat','rfi','issues','e1','e2','po','meet','notes','settings']};
-const canSee=r=>{const a=ACCESS[myRole()]||ACCESS.Viewer;return a==='*'||a.includes(r)};
+const pagesOf=p=>{if(!p)return null;if(p.role==='Manager')return '*';return Array.isArray(p.pages)?p.pages.concat(['dash','settings']):(ACCESS[p.role]||ACCESS.Viewer)};
+const canSee=r=>{if(IS_OWNER||myRole()==='Manager')return true;const p=person(myPid());const a=p?pagesOf(p):(ACCESS[myRole()]||ACCESS.Viewer);return a==='*'||a.includes(r)};
+const SCOPED=r=>r==='Engineer'||r==='Back-office';
 // engineers see only their own disciplines in the logs
-const inScope=g=>{if(isDC())return true;const r=myRole();if(r!=='Engineer'&&r!=='Back-office')return true;const d=myDisc();if(!d)return true;return d.includes(g)||(d.includes('Civil')&&['Staircase','External','Utilities'].includes(g))};
+const inScope=g=>{if(isDC())return true;const r=myRole();if(!SCOPED(r))return true;const d=myDisc();if(!d)return false;return d.includes(g)||(d.includes('Civil')&&['Staircase','External','Utilities'].includes(g))};
+// engineers and back-office get the logs filtered to their disciplines everywhere (dashboard, logs, discipline pages, lists)
+let E1ALL=[],E2ALL=[],scopeSig='';
+function scopeLogs(force){const sig=[myPid(),myRole(),(myDisc()||[]).join(','),E1ALL.length,E2ALL.length,isDC()].join('|');if(!force&&sig===scopeSig)return;scopeSig=sig;
+ if(isDC()||!SCOPED(myRole())){E1=E1ALL;E2=E2ALL}else{E1=E1ALL.filter(x=>inScope(x.g));E2=E2ALL.filter(x=>inScope(x.g))}
+ E1.forEach((x,i)=>x._i=i);E2.forEach((x,i)=>x._i=i);ACXR.sig=''}
+const VG=()=>ALLG.filter(inScope),VD=()=>DISC.filter(inScope);
 
 // ---------- db helpers
 function save(c,d){if(DB){return DB.collection(c).doc(d.id).set(d).catch(()=>{flash('Could not save — you may only have view access.')})}COL[c]=COL[c].filter(x=>x.id!==d.id).concat(d);render();return Promise.resolve()}
@@ -230,7 +238,7 @@ function rebuild(){
  if(!LIVE.e1){const ks=keysE1(E1);E1.forEach((x,i)=>{x._k=ks[i]})}else E1.forEach(x=>x._k=x.k);
  E2.forEach(x=>x._k=x.k||keyE2(x));
  E1.forEach((x,i)=>x._i=i);E2.forEach((x,i)=>x._i=i);ACXR.sig='';
- xerLoad();applyPlan();
+ xerLoad();applyPlan();E1ALL=E1;E2ALL=E2;scopeLogs(true);
  SRC=LIVE.e1&&LIVE.e2?'Live log (edited in the app)':LIVE.e1||LIVE.e2?'Live log partly started':'Bundled copy of E1/E2 (07-12-2026) — live log not started';
 }
 const liveBanner=kind=>{if(dbState!=='on')return '';const ks=kind?[kind]:['e1','e2'],off=ks.filter(k=>!LIVE[k]);if(!off.length)return '';
@@ -359,6 +367,33 @@ async function saveTpl(kind,buf,name){const b=b64of(buf),C=700000,n=Math.ceil(b.
 async function loadTpl(kind){if(!HOSTED)return fetch('tpl_'+kind+'.json').then(r=>r.json());
  const m=await DB.collection('tpl').doc(kind).get();if(!m.exists)throw new Error('none');const n=m.data().n;let b='';
  for(let i=0;i<n;i++){const d=await DB.collection('tpl').doc(kind+'_'+i).get();b+=d.data().b}let nm=m.data().name||(kind.toUpperCase()+'_Log_'+TODAY.split('-').reverse().join('-')+'.xlsx');if(!/\.xlsx$/i.test(nm))nm+='.xlsx';return {b64:b,name:nm}}
+// ---------- add / edit a team member (manager only): position, access, disciplines, duties, login
+async function mkLogin(q){const em=String(q.email||'').trim().toLowerCase();if(!em||!HOSTED)return;try{await DB.collection('members').doc(em).set({id:em,pid:q.id,ts:Date.now()});await window.VCC_HOST.createLogin(em);audit('Login created',q.n,'',em);flash('Done — '+q.n+' will get an email to set a password.')}catch(e){flash('Could not create the login: '+(e.code||e.message||'error'))}}
+const PAGEKEYS=()=>Object.keys(ROUTES).filter(k=>!['more','dash','settings'].includes(k)).concat(['disc']);
+const pageLabel=k=>k==='disc'?'Discipline pages':(ROUTES[k]||[k])[0];
+function roleDefault(r){const a=ACCESS[r]||ACCESS.Viewer;return a==='*'?'*':a.filter(k=>k!=='dash'&&k!=='settings')}
+function personDlg(pid){if(!isMgr())return;const p=pid?person(pid):null,isNew=!p,q=p||{n:'',title:'',role:'Engineer',d:[],email:'',mobile:''};
+ const role=q.role||'Engineer',def=roleDefault(role),cur=Array.isArray(q.pages)?q.pages:def,all=def==='*'||role==='Manager',dut=dutiesOf(q),hasLogin=q.email&&(COL.members||[]).some(x=>x.id===String(q.email).toLowerCase());
+ const box=(name,val,on,lab,dis)=>`<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="${name}" value="${esc(val)}" ${on?'checked':''} ${dis?'disabled':''} style="width:16px;height:16px;min-width:0">${esc(lab)}</label>`;
+ const grid=s=>`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 12px;margin-top:4px">${s}</div>`;
+ const h=`<h2 style="margin-top:0">${isNew?'Add team member':'Edit '+esc(q.n)}</h2><form class="f" id="personf" data-id="${esc(p?p.id:'')}" style="box-shadow:none;border:0;padding:0">
+ <label>Name<input name="n" required maxlength="80" value="${esc(q.n)}" placeholder="Eng. Name"></label>
+ <label>Position<input name="title" maxlength="80" value="${esc(q.title||'')}" placeholder="e.g. Senior Electrical Engineer"></label>
+ <label>Role (access)<select name="role">${ROLES.map(r=>`<option ${r===role?'selected':''}>${r}</option>`).join('')}</select></label>
+ <label>Email (for sign-in)<input name="email" type="email" maxlength="120" value="${esc(q.email||'')}" placeholder="name@company.com"></label>
+ <label>WhatsApp mobile<input name="mobile" maxlength="30" value="${esc(q.mobile||'')}" placeholder="+966 5x xxx xxxx"></label>
+ <div class="w"><b style="font-size:13px">Disciplines</b> <span class="cnt">— engineers and back-office see only these</span>${grid(ALLG.map(g=>box('d',g,(q.d||[]).includes(g),gName(g))).join(''))}</div>
+ <div class="w"><b style="font-size:13px">Duties</b>${grid(DUTIES.map(([k,l])=>box('du',k,dut.includes(k),l)).join(''))}</div>
+ <div class="w"><b style="font-size:13px">Pages this person can open</b> <span class="cnt" id="pgnote">${all?'— this role opens every page':'— the role sets the defaults; tick or untick to change them for this person. Dashboard and Settings are always on.'}</span>${grid(PAGEKEYS().map(k=>box('pg',k,all||cur.includes(k),pageLabel(k),all)).join(''))}</div>
+ ${HOSTED&&!hasLogin?`<label class="w" style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" name="mk" ${isNew?'checked':''} style="width:18px;height:18px;min-width:0"> Create the login now and email a link to set the password</label>`:''}
+ <div class="w act"><button class="btn r" type="submit">${isNew?'Add person':'Save'}</button> <button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-dlgclose="1">Cancel</button></div></form>`;
+ $('#dlgBody').innerHTML=h;const d=$('#dlg');if(!d.open){try{d.showModal()}catch(e){d.setAttribute('open','')}}}
+function personRole(F){const role=F.role.value,def=roleDefault(role),all=def==='*'||role==='Manager';F.querySelectorAll('[name=pg]').forEach(c=>{c.disabled=all;c.checked=all||def.includes(c.value)});const n=F.querySelector('#pgnote');if(n)n.textContent=all?'— this role opens every page':'— the role sets the defaults; tick or untick to change them for this person. Dashboard and Settings are always on.'}
+async function savePerson(F){if(!isMgr())return;const id=F.dataset.id,old=id?person(id):null,fd=new FormData(F),role=fd.get('role');
+ const pg=fd.getAll('pg'),def=roleDefault(role),same=def==='*'||role==='Manager'||(pg.length===def.length&&def.every(k=>pg.includes(k)));
+ const p={...(old||{}),id:id||'pp'+uid(),n:String(fd.get('n')||'').trim(),title:String(fd.get('title')||'').trim(),role,d:fd.getAll('d'),duties:fd.getAll('du'),email:String(fd.get('email')||'').trim(),mobile:String(fd.get('mobile')||'').trim(),pages:same?null:pg,order:old?old.order:COL.people.length+1};
+ if(!p.n)return;await save('people',p);audit(old?'Person updated':'Person added',p.n,old?old.role+(Array.isArray(old.pages)?' (custom)':''):'',p.role+(p.pages?' (custom pages)':''));
+ closeDlg();if(fd.get('mk')&&p.email)await mkLogin(p);else if(fd.get('mk'))flash('Saved. Add an email to create the login.');render()}
 async function exportLog(kind){
  const dl=await window.claude?.use('downloads');if(!dl){flash('Downloads are not available in this view.');return}
  flash('Building the '+kind.toUpperCase()+' log…');
@@ -481,7 +516,7 @@ function snapCard(){const d=snapData();
  <p class="cnt" id="copyMsg" aria-live="polite"></p><textarea id="snapTxt" class="snapTxt" readonly hidden></textarea></div>`}
 
 function vDash(){
- const k=calc(),R1=rowsBy(E1,ALLG,e1s),T1=sumRows(R1),R2=rowsBy(E2,ALLG,x=>x.st),T2=sumRows(R2);
+ const k=calc(),R1=rowsBy(E1,VG(),e1s),T1=sumRows(R1),R2=rowsBy(E2,VG(),x=>x.st),T2=sumRows(R2);
  const R=runAcx(),LI=lateItems();
  const al=[
   [R.diff.length,'Aconex differences (log ≠ Aconex)',R.date?'Aconex export of '+fd(R.date):'','#sync',1],
@@ -498,7 +533,7 @@ function vDash(){
  const nextPO=k.noPO.filter(x=>x.pop).sort((a,b)=>a.pop.localeCompare(b.pop)).slice(0,5);
  const ur=E1.filter(x=>e1s(x)==='UR').map(x=>days(e1last(x)[1],TODAY)).filter(d=>d!==null);
  const B=[[0,7],[8,14],[15,30],[31,99999]].map(([a,b])=>ur.filter(d=>d>=a&&d<=b).length),bm=Math.max(1,...B);
- return `${liveBanner()}<div class="hero"><div><h1>Technical Office overview</h1><p>Civil Defense Building · <span class="n">E1 ${fd(ROWD.e1)} · E2 ${fd(ROWD.e2)}</span> · ${esc(SRC)} · Planned dates: ${planSrc()==='xer'?'P6 XER ('+fd(XER.dataDate)+')':'logs'}</p></div><p class="note">Codes are the consultant's replies as recorded by Document Control in the E1/E2 logs.</p></div>
+ return `${SCOPED(myRole())&&!isDC()?(myDisc()?`<div class="msg">You see your disciplines only: ${esc(myDisc().map(gName).join(', '))}.</div>`:'<div class="msg">No disciplines are set for you yet — ask the manager to set them in Settings.</div>'):''}${liveBanner()}<div class="hero"><div><h1>Technical Office overview</h1><p>Civil Defense Building · <span class="n">E1 ${fd(ROWD.e1)} · E2 ${fd(ROWD.e2)}</span> · ${esc(SRC)} · Planned dates: ${planSrc()==='xer'?'P6 XER ('+fd(XER.dataDate)+')':'logs'}</p></div><p class="note">Codes are the consultant's replies as recorded by Document Control in the E1/E2 logs.</p></div>
  ${noPeople()}
  <section class="sec">${snapCard()}</section>
  <section class="sec"><h2>Shop drawings — E1</h2><p class="lead">Submitted = A/B + C + UR + D. Remaining = Total − Submitted. Status is taken from the latest revision of each drawing.</p>
@@ -518,7 +553,7 @@ function vDash(){
  <div class="grid two" style="margin-top:14px"><div class="card"><h3>Critical alerts</h3><ul class="al">${al.map(a=>`<li class="${a[4]?'hi':''}"><b class="n">${nf(a[0])}</b><p>${a[3]?`<a href="${a[3]}">${a[1]}</a>`:a[1]}${a[2]?`<small>${esc(a[2])}</small>`:''}</p></li>`).join('')||'<li><p>None</p></li>'}</ul></div>
  <div class="card"><h3>PO follow-up</h3><div class="kp" style="margin-bottom:12px"><div class="hot"><b class="n">${nf(k.noPO.length)}</b><span>Approved, no PO number</span></div><div><b class="n">${nf(k.appr.length-k.noPO.length)}</b><span>Approved, PO issued</span></div></div>
  <p class="cnt" style="font-weight:600;color:var(--ink)">Next planned POs</p><ul class="al">${nextPO.map(x=>`<li><b class="n" style="font-size:12.5px">${fd(x.pop).slice(0,5)}</b><p>${esc(x.t)}<small>${esc(gName(x.g))}${x.v?' · '+esc(x.v):''}</small></p></li>`).join('')||'<li><p>None</p></li>'}</ul><p class="cnt"><a href="#po" style="color:var(--pri);font-weight:600">All POs →</a></p></div></div></section>
- <section class="sec"><h2>Discipline performance</h2><p class="lead">Owner, back-office support, tasks and today's update.</p><div class="dg">${DISC.map(g=>dCard(g,k)).join('')}</div></section>`;
+ <section class="sec"><h2>Discipline performance</h2><p class="lead">Owner, back-office support, tasks and today's update.</p><div class="dg">${VD().map(g=>dCard(g,k)).join('')}</div></section>`;
 }
 function mgmt(rows,T){
  const hd=['Discipline','Total','Submitted','Approved A/B','UR','C','D','Remaining','Submitted %','Remaining %','Approved % of sub.','UR % of sub.','C % of sub.','C % of total'];
@@ -606,7 +641,7 @@ function vTasks(){
  const list=COL.tasks.filter(t=>inScope(t.g)||t.g==='General').sort((a,b)=>(a.st===5)-(b.st===5)||(a.due||'9').localeCompare(b.due||'9'));
  return `<section class="sec"><h2>Tasks</h2><p class="lead">Shared with the whole team. The stages keep internal approval apart from consultant approval.</p>${dbNote()}${noPeople()}
  <details class="nf"><summary class="btn r">+ New task</summary><form class="f" id="tf"><label class="w">Task<input name="title" required maxlength="160"></label>
- <label>Discipline<select name="g">${ALLG.map(g=>`<option value="${g}">${gName(g)}</option>`).join('')}<option value="General">General</option></select></label>
+ <label>Discipline<select name="g">${VG().map(g=>`<option value="${g}">${gName(g)}</option>`).join('')}<option value="General">General</option></select></label>
  <label>Assignee<select name="who">${pOpt(myPid())}</select></label><label>Due<input type="date" name="due" value="${addDays(TODAY,3)}"></label>
  <label>Priority<select name="pri"><option value="hi">High</option><option value="md" selected>Medium</option><option value="lo">Low</option></select></label>
  <label class="w">Document no. (optional)<input name="doc" maxlength="80"></label><div><button class="btn r" type="submit">Add</button></div></form></details>
@@ -738,8 +773,8 @@ function vSettings(){
  <div class="scroll"><table class="t"><thead><tr><th>Role</th><th>Pages</th></tr></thead><tbody>${ROLES.map(r=>`<tr><td><b>${r}</b></td><td class="cnt">${ACCESS[r]==='*'?'Everything, including settings, emails, sources and audit':ACCESS[r].map(k=>k==='disc'?'Discipline pages':(ROUTES[k]||[k])[0]).join(' · ')}</td></tr>`).join('')}</tbody></table></div></div>
  <div class="scroll card"><table class="t"><thead><tr><th>Name</th><th>Title</th><th>Role (access)</th><th>Disciplines</th><th>Duties</th><th>Email</th><th>WhatsApp mobile</th><th>Sign-in</th></tr></thead><tbody>${PPL().map(p=>{const me=p.uid&&p.uid===ME;
   const sg=HOSTED?(p.uid?(me?'<span class="ok">✓ This is you</span>':'<span class="ok">✓ Signed in before</span>'):'')+(M&&p.email&&!(me)?` <button type="button" class="btn sm" data-mklogin="${esc(p.id)}">${(COL.members||[]).some(x=>x.id===p.email.toLowerCase())?'Resend password link':'Create login'}</button>`:M&&!p.email?'<span class="cnt">Add an email first</span>':''):p.uid?(me?'<span class="ok">✓ This is you</span>':`<span class="ok">✓ Linked</span>${M?` <button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-unlink="${esc(p.id)}">Unlink</button>`:''}`):p.claim?(M?`<span class="late">Request</span> <button type="button" class="btn sm" data-capp="${esc(p.id)}">Approve</button> <button type="button" class="btn sm" style="background:var(--D)" data-crej="${esc(p.id)}">Reject</button>`:p.claim===ME?'<span class="cnt">Waiting for manager</span>':'<span class="cnt">Request pending</span>'):(ME&&!myPid()||IS_OWNER&&!p.uid&&p.role==='Manager'?`<button type="button" class="btn sm" data-meis="${esc(p.id)}">This is me</button>`:p.email?'<span class="cnt">By email</span>':'<span class="cnt">Not linked</span>');
-  return `<tr data-pid="${esc(p.id)}"><td><input data-pf="n" value="${esc(p.n)}" ${ro}></td><td><input data-pf="title" value="${esc(p.title||'')}" ${ro}></td><td><select data-pf="role" ${ro}>${ROLES.map(r=>`<option ${p.role===r?'selected':''}>${r}</option>`).join('')}</select></td><td><input data-pf="d" value="${esc((p.d||[]).join(', '))}" placeholder="e.g. Mechanical, ICT" ${ro}></td><td style="min-width:170px">${DUTIES.map(([k,l])=>`<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;white-space:nowrap"><input type="checkbox" data-pduty="${esc(p.id)}" value="${k}" ${dutiesOf(p).includes(k)?'checked':''} ${ro} style="width:16px;height:16px;min-width:0">${l}</label>`).join('')}</td><td><input data-pf="email" type="email" value="${esc(p.email||'')}" placeholder="name@company.com" ${ro}></td><td><input data-pf="mobile" value="${esc(p.mobile||'')}" placeholder="+966 5x xxx xxxx" ${ro}></td><td style="white-space:nowrap">${sg}${M?` <button type="button" class="btn sm" style="background:var(--D)" data-pdel="${esc(p.id)}" aria-label="Remove ${esc(p.n)}">✕</button>`:''}</td></tr>`}).join('')||'<tr><td colspan="8" class="cnt">No team members yet.</td></tr>'}</tbody></table></div>
- ${M&&HOSTED&&colLive.people&&!COL.people.length?`<div class="msg" style="margin-top:12px">The team list is empty on this site. <button type="button" class="btn sm" data-seedteam="1">Add the 9 team members</button> (same names, roles and disciplines as before — add their emails after).</div>`:''}${M?`<form class="f" id="pnew" style="margin-top:12px"><label>Name<input name="n" required maxlength="80" placeholder="Eng. Name"></label><label>Role<select name="role">${ROLES.map(r=>`<option>${r}</option>`).join('')}</select></label><label>Disciplines<input name="d" maxlength="120" placeholder="e.g. Civil, Architectural"></label><label>Email<input name="email" type="email" maxlength="120"></label><div style="align-self:end"><button class="btn r" type="submit">Add person</button></div></form>`:''}</section>
+  return `<tr data-pid="${esc(p.id)}"><td><input data-pf="n" value="${esc(p.n)}" ${ro}></td><td><input data-pf="title" value="${esc(p.title||'')}" ${ro}></td><td><select data-pf="role" ${ro}>${ROLES.map(r=>`<option ${p.role===r?'selected':''}>${r}</option>`).join('')}</select></td><td><input data-pf="d" value="${esc((p.d||[]).join(', '))}" placeholder="e.g. Mechanical, ICT" ${ro}></td><td style="min-width:170px">${DUTIES.map(([k,l])=>`<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;white-space:nowrap"><input type="checkbox" data-pduty="${esc(p.id)}" value="${k}" ${dutiesOf(p).includes(k)?'checked':''} ${ro} style="width:16px;height:16px;min-width:0">${l}</label>`).join('')}</td><td><input data-pf="email" type="email" value="${esc(p.email||'')}" placeholder="name@company.com" ${ro}></td><td><input data-pf="mobile" value="${esc(p.mobile||'')}" placeholder="+966 5x xxx xxxx" ${ro}></td><td style="white-space:nowrap">${sg}${M?` <button type="button" class="btn sm" data-pedit="${esc(p.id)}">Edit access</button>`:''}${Array.isArray(p.pages)&&p.role!=='Manager'?' <span class="tag" style="background:var(--UR)">custom pages</span>':''}${M?` <button type="button" class="btn sm" style="background:var(--D)" data-pdel="${esc(p.id)}" aria-label="Remove ${esc(p.n)}">✕</button>`:''}</td></tr>`}).join('')||'<tr><td colspan="8" class="cnt">No team members yet.</td></tr>'}</tbody></table></div>
+ ${M&&HOSTED&&colLive.people&&!COL.people.length?`<div class="msg" style="margin-top:12px">The team list is empty on this site. <button type="button" class="btn sm" data-seedteam="1">Add the 9 team members</button> (same names, roles and disciplines as before — add their emails after).</div>`:''}${M?`<div style="margin-top:12px"><button type="button" class="btn r" data-padd="1">+ Add team member</button> <span class="cnt">Set the position, access, disciplines and duties, and create the login in one step.</span></div>`:''}</section>
  <section class="sec"><h2>Submission targets</h2><p class="lead">By default the target is the planned submission date from the log (P6). Set a number of days to bring targets earlier for a discipline. Per-drawing targets are set from the drawing details.</p><div class="kp">${ALLG.map(g=>`<div><span>${esc(gName(g))}</span><input type="number" min="0" max="120" data-off="${g}" value="${esc(off[g]||0)}" ${ro} style="width:100%;height:40px;margin-top:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px"> <span>days earlier</span></div>`).join('')}</div></section>
  ${ACX_ON?` <section class="sec"><h2>Number mapping (old → new)</h2><p class="lead">Approved by Document Control. Each line replaces part of an Aconex number before matching, for old numbering such as MASAR-…-CDC.</p>
  <div class="list">${COL.nummap.map(m=>`<div class="it"><span class="tag" style="background:var(--pri)">↔</span><div><div class="t"><code>${esc(m.old)}</code> → <code>${esc(m.nw)}</code></div><div class="m"><span>${esc(pName(m.by))}</span>${isDC()?`<button type="button" class="btn sm" data-nmdel="${esc(m.id)}">Delete</button>`:''}</div></div></div>`).join('')||'<p class="cnt" style="padding:12px 0">None</p>'}</div>
@@ -1103,8 +1138,10 @@ function vWelcome(){
 }
 document.addEventListener('focusout',()=>setTimeout(()=>{const a=document.activeElement;if(PEND&&!(a&&a.closest&&a.closest('#main')&&a.matches('input,textarea,select'))){PEND=false;render()}},60));
 function render(){
+ scopeLogs();
  let r=route();const base=r.startsWith('d-')?'disc':r;
  if(!canSee(base)&&base!=='more'){r='dash'}
+ if(r.startsWith('d-')&&!inScope(DKEY[r.slice(2)]))r='dash';
  if(READY&&dbState==='on'&&!IS_OWNER&&!myPid()&&!guestOK&&colLive.people){$('#tabs').innerHTML='';$('#tabs').style.display='none';$('.shell').style.gridTemplateColumns='minmax(0,1fr)';$('#main').innerHTML=vWelcome();$('#whoTop').innerHTML='';return}
  $('#tabs').style.display='';$('.shell').style.gridTemplateColumns='';
  const p=myPid();$('#whoTop').innerHTML=p?`<b>${esc(pName(p))}</b>${esc(myRole())}`:IS_OWNER?'<b>Owner</b>Manager':'';
@@ -1141,7 +1178,9 @@ M.addEventListener('click',e=>{
  const T=e.target,g=s=>T.closest(s);let b;
  if(b=g('[data-seedteam]')){if(!isMgr()||COL.people.length)return;b.disabled=true;Promise.resolve([{"id":"mgr","n":"Ahmed Hassan","title":"Technical Office Manager","role":"Manager","d":[],"order":1},{"id":"muqet","n":"Eng. Muqet","title":"Civil & Architectural","role":"Engineer","d":["Civil","Architectural","Staircase","External","Utilities"],"order":2},{"id":"sanad","n":"Eng. Sanad","title":"Mechanical","role":"Engineer","d":["Mechanical"],"order":3},{"id":"amr","n":"Eng. Amr Hussein","title":"Electrical","role":"Engineer","d":["Electrical"],"order":4},{"id":"abdullah","n":"Eng. Abdullah Al Qasem","title":"ICT","role":"Engineer","d":["ICT"],"order":5},{"id":"mousa","n":"Eng. Mousa","title":"Document control","role":"Document Control","d":[],"order":6},{"id":"mussab","n":"Mr. Mussab","title":"Procurement","role":"Procurement","d":[],"order":7},{"id":"waleed","n":"Eng. Waleed Fadl","title":"Egypt — MEP shop drawings","role":"Back-office","d":["Mechanical","Electrical","ICT"],"order":8},{"id":"mostafa","n":"Eng. Mostafa Taha","title":"Egypt — Civil & Arch. shop drawings","role":"Back-office","d":["Civil","Architectural"],"order":9}]).then(T=>bulk('people',T,[],'Adding team')).then(()=>{audit('Team added','9 people','','');render()}).catch(()=>flash('Could not add the team.'));return}
  if(b=g('[data-mklogin]')){const q=person(b.dataset.mklogin);if(!q||!q.email||!isMgr())return;const em=q.email.trim().toLowerCase();b.disabled=true;b.textContent='Working…';
-  (async()=>{try{await DB.collection('members').doc(em).set({id:em,pid:q.id,ts:Date.now()});await window.VCC_HOST.createLogin(em);audit('Login created',q.n,'',em);flash('Done — '+q.n+' will get an email to set a password.')}catch(e){flash('Could not create the login: '+(e.code||e.message||'error'))}render()})();return}
+  mkLogin(q).then(render);return}
+ if(b=g('[data-padd]')){personDlg(null);return}
+ if(b=g('[data-pedit]')){personDlg(b.dataset.pedit);return}
  if(b=g('[data-guest]')){guestOK=true;flip=true;render();return}
  if(b=g('[data-del2]')){const k=b.dataset.del2;if(delAsk!==k){delAsk=k;render();setTimeout(()=>{if(delAsk===k){delAsk=null;render()}},4000);return}delAsk=null;const [col,id]=[k.slice(0,k.indexOf(':')),k.slice(k.indexOf(':')+1)];softDel(col,id);if(col==='posts')COL.posts.filter(r=>r.parent===id).forEach(r=>softDel('posts',r.id));return}
  if(b=g('[data-delall]')){if(!isMgr())return;if(delAsk!=='notes-all'){delAsk='notes-all';render();setTimeout(()=>{if(delAsk==='notes-all'){delAsk=null;render()}},4000);return}delAsk=null;const list=COL.notes.filter(n=>!n.deleted&&(nFilter==='all'||n.kind===nFilter));bulk('notes',list.map(n=>({...n,deleted:true,delBy:myPid()||'',delTs:Date.now()})),[],'Deleting').then(()=>{audit('Notifications deleted',nFilter,list.length+' items','');render()});return}
@@ -1237,6 +1276,7 @@ M.addEventListener('submit',e=>{
  if(f.classList.contains('tplf')){if(!isMgr())return;const k=f.dataset.tpl,S=SET(),tp={...(S.tpl||{})};tp[k]={s:(o.s||'').slice(0,200),b:(o.b||'').slice(0,3000)};save('settings',{...S,id:'main',tpl:tp});audit('Email template saved',k,'','');return}
 });
 $('#dlgX').addEventListener('click',()=>{try{$('#dlg').close()}catch(x){$('#dlg').removeAttribute('open')}});
+$('#dlg').addEventListener('change',e=>{const F=e.target.form;if(F&&F.id==='personf'&&e.target.name==='role')personRole(F)});
 $('#dlg').addEventListener('click',e=>{if(e.target.id==='dlg'){try{e.target.close()}catch(x){}return}
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.dlgclose){closeDlg();return}
@@ -1252,6 +1292,7 @@ $('#dlg').addEventListener('click',e=>{if(e.target.id==='dlg'){try{e.target.clos
 // re-draw the edit form keeping what was typed
 function keepDraft(x){EDIT.draft=x;editForm()}
 $('#dlg').addEventListener('submit',e=>{e.preventDefault();const F=e.target;
+  if(F.id==='personf'){savePerson(F);return}
  if(F.id==='irf'){saveIr(F);return}
  if(F.id==='rfirf'){respondRfi(F.dataset.id,(e.submitter&&e.submitter.value)||'none',new FormData(F).get('c')||'');return}
  if(F.id==='rfiaf'){const r=COL.rfi.find(x=>x.id===F.dataset.id),o=Object.fromEntries(new FormData(F).entries());if(r){save('rfi',{...r,st:o.st,reply:(o.reply||'').trim(),replied:o.replied||'',upd:Date.now()});audit('RFI updated',r.no,r.st,o.st);if(o.st!==r.st)note('rfs'+r.id+o.st,'rfi',`${r.no} is now ${o.st}`,r.no)}closeDlg();return}
