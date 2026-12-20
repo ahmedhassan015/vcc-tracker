@@ -63,6 +63,8 @@ const boOf=g=>{const p=COL.people.find(p=>p.role==='Back-office'&&(p.d||[]).incl
 const procId=()=>{const p=COL.people.find(p=>p.role==='Procurement');return p?p.id:''};
 const dcId=()=>{const p=COL.people.find(p=>p.role==='Document Control');return p?p.id:''};
 const mgrP=()=>COL.people.find(p=>p.role==='Manager');
+// the site owner (the admin email) is the other side of every private conversation
+const ownerP=()=>{const oe=String(((window.VCC_CONFIG||{}).ownerEmail)||'').toLowerCase();const a=oe&&COL.people.find(p=>String(p.email||'').toLowerCase()===oe);return a||COL.people.find(p=>p.role==='Manager'&&p.id!==myPid())||mgrP()};
 // what each role may open
 const ACCESS={
  Manager:'*',
@@ -841,8 +843,8 @@ function vChat(){
  if(!IS_OWNER){const p=person(myPid());
   if(!p)return `<section class="sec"><h2>Messages</h2>${intro}<div class="msg">Link your account to your name first (Settings → People → “This is me”); once the manager approves, your conversation with the manager appears here.</div></section>`;
   const T=DMS[ME]||{msgs:[]};setTimeout(()=>markRead(ME),400);
-  return `<section class="sec"><h2>Messages with ${esc(mgrP()?mgrP().n:'the manager')}</h2>${intro}<div class="card" id="thread" style="max-height:60vh;overflow:auto">${T.msgs.map(m=>bubble(m,false,myPid())).join('')||'<p class="cnt">No messages yet.</p>'}</div>${lastSent&&mgrP()?`<div class="msg" style="margin:12px 0 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>✓ Sent.</span>${waNotify(mgrP().id,lastSent.text)}<button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-wadismiss="1">Dismiss</button></div>`:''}${composer('__me')}</section>`}
- const people=PPL().filter(p=>p.uid!==ME&&p.role!=='Manager');if(!chatSel||!person(chatSel))chatSel=(people[0]||{}).id;
+  return `<section class="sec"><h2>Messages with ${esc(ownerP()?ownerP().n:'the manager')}</h2>${intro}<div class="card" id="thread" style="max-height:60vh;overflow:auto">${T.msgs.map(m=>bubble(m,false,myPid())).join('')||'<p class="cnt">No messages yet.</p>'}</div>${lastSent&&ownerP()?`<div class="msg" style="margin:12px 0 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>✓ Sent.</span>${waNotify(ownerP().id,lastSent.text)}<button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-wadismiss="1">Dismiss</button></div>`:''}${composer('__me')}</section>`}
+ const mine=myPid(),people=PPL().filter(p=>p.uid!==ME&&p.id!==mine);if(!chatSel||!person(chatSel))chatSel=(people[0]||{}).id;
  const sel=person(chatSel),T=sel&&sel.uid?DMS[sel.uid]:null;if(T)setTimeout(()=>markRead(sel.uid),400);
  const list=people.map(p=>{const t=p.uid?DMS[p.uid]:null,u=p.uid?unreadIn(p.uid):0,last=t&&t.msgs.length?t.msgs[t.msgs.length-1]:null,oo=t?t.msgs.filter(m=>m.kind==='order'&&m.st!=='done').length:0;
   return `<button type="button" data-chatsel="${esc(p.id)}" style="display:block;width:100%;text-align:start;border:0;border-bottom:1px solid var(--line);background:${p.id===chatSel?'var(--soft)':'transparent'};padding:10px 12px;${p.id===chatSel?'box-shadow:inset 3px 0 0 var(--brand)':''}"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">${esc(p.n)}</b>${u?`<span class="tag" style="background:var(--brand);color:#3a1a00;height:22px;min-width:22px">${u}</span>`:''}</div><div class="cnt" style="margin:2px 0 0">${esc(p.title||p.role)}${oo?` · ${oo} open order${oo>1?'s':''}`:''}${p.uid?'':' · not signed in yet'}</div>${last?`<div class="cnt" style="margin:2px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(last.text.slice(0,70))}</div>`:''}</button>`}).join('');
@@ -855,7 +857,7 @@ function vChat(){
 async function sendDM(pid,o){
  const p=person(pid),uid=IS_OWNER?(p&&p.uid):ME;if(!uid||!DB)return;const tx=(o.text||'').trim();if(!tx)return;
  const m={id:'x'+uid_(),from:ME,kind:IS_OWNER?chatMode:'msg',text:tx.slice(0,4000),ts:Date.now()};if(m.kind==='order'){m.due=o.due;m.st='open'}
- try{await DB.collection('dm/'+uid+'/m').doc(m.id).set(m);chatMode='msg';lastSent={pid:IS_OWNER?pid:(mgrP()||{}).id,text:(m.kind==='order'?'ORDER (due '+fd(m.due)+'): ':'')+tx};render();setTimeout(()=>{const t=$('#thread');if(t)t.scrollTop=t.scrollHeight},50)}catch(e){flash('Message not sent — you may only have view access.')}
+ try{await DB.collection('dm/'+uid+'/m').doc(m.id).set(m);chatMode='msg';lastSent={pid:IS_OWNER?pid:(ownerP()||{}).id,text:(m.kind==='order'?'ORDER (due '+fd(m.due)+'): ':'')+tx};render();setTimeout(()=>{const t=$('#thread');if(t)t.scrollTop=t.scrollHeight},50)}catch(e){flash('Message not sent — you may only have view access.')}
 }
 async function setOrder(id,st){const uid=ME,T=DMS[uid];if(!T)return;const m=T.msgs.find(x=>x.id===id);if(!m)return;try{await DB.collection('dm/'+uid+'/m').doc(id).set({...m,st,[st+'At']:Date.now()})}catch(e){flash('Could not update.')}}
 const uid_=uid;
