@@ -513,9 +513,41 @@ function snapData(){
 }
 function snapText(){const d=snapData();return `Daily management snapshot — Civil Defense Building\n${fd(TODAY)}\n`+d.sec.map(([h,,it])=>{const r=it.filter(x=>x[0]>0);return `\n*${h}*\n`+(r.length?r.map(x=>`• ${x[1]}: ${x[0]}`).join('\n'):'• None')}).join('\n')+`\n\nShop drawings submitted: ${d.k.sub1} of ${E1.length} (${pct(d.k.sub1,E1.length)})`}
 function snapCard(){const d=snapData();
- return `<div class="card"><div class="sh2"><h3>Daily management snapshot · <span class="n">${fd(TODAY)}</span></h3><button type="button" class="btn r" id="copySnap">Copy for WhatsApp</button></div>
+ return `<div class="card"><div class="sh2"><h3>Daily management snapshot · <span class="n">${fd(TODAY)}</span></h3><div class="act" style="margin:0"><button type="button" class="btn r" id="shareSnap">⤴ Share report</button><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink);height:44px" id="dlSnap">⬇ Save image</button></div></div>
  <div class="sg">${d.sec.map(([h,c,it])=>{const r=it.filter(x=>x[0]>0);return `<div class="sb"><b style="color:var(--${c})">${h}</b>${r.length?`<ul>${r.map(x=>`<li><span>${x[1]}</span><b class="n">${nf(x[0])}</b></li>`).join('')}</ul>`:'<p class="cnt">None</p>'}</div>`}).join('')}</div>
- <p class="cnt" id="copyMsg" aria-live="polite"></p><textarea id="snapTxt" class="snapTxt" readonly hidden></textarea></div>`}
+ <p class="cnt" id="copyMsg" aria-live="polite"></p></div>`}
+// ---------- the snapshot as a picture (same layout, VCC colours) — ready before the click so sharing works on phones
+let SNAP={sig:'',blob:null,busy:false};const LOGO=new Image();LOGO.src='logo.png';
+function snapName(){return `VCC Daily Snapshot ${fd(TODAY)}.png`}
+async function snapBlob(){const d=snapData(),sig=JSON.stringify(d.sec)+TODAY+E1.length;if(SNAP.sig===sig&&SNAP.blob)return SNAP.blob;
+ if(!LOGO.complete)await new Promise(r=>{LOGO.onload=LOGO.onerror=r;setTimeout(r,1500)});
+ const S=2,W=1600,PAD=40,GAP=18,COLW=(W-PAD*2-GAP*4)/5,F='"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif',C={A:'#1b7f4b',UR:'#3d6fb6',D:'#b3261e',SUB:'#702020'};
+ const cv=document.createElement('canvas'),x=cv.getContext('2d');
+ const wrap=(s,w,font)=>{x.font=font;const out=[];let line='';String(s).split(' ').forEach(wd=>{const tst=line?line+' '+wd:wd;if(x.measureText(tst).width>w&&line){out.push(line);line=wd}else line=tst});if(line)out.push(line);return out};
+ const LF='500 22px '+F,LH=30,TOP=190;
+ const cols=d.sec.map(([h,c,it])=>{const r=it.filter(v=>v[0]>0);return {h,c,rows:r.map(v=>({n:nf(v[0]),l:wrap(v[1],COLW-110,LF)}))}});
+ const colH=cols.map(c=>66+(c.rows.length?c.rows.reduce((a,r)=>a+r.l.length*LH+14,0):40)+20),H=TOP+Math.max(...colH)+120;
+ cv.width=W*S;cv.height=H*S;x.scale(S,S);
+ x.fillStyle='#f6f3f0';x.fillRect(0,0,W,H);
+ x.fillStyle='#702020';x.fillRect(0,0,W,140);x.fillStyle='#F89808';x.fillRect(0,140,W,8);
+ if(LOGO.naturalWidth){x.fillStyle='#fff';x.beginPath();x.roundRect(PAD,26,88,88,14);x.fill();const r=Math.min(72/LOGO.naturalWidth,72/LOGO.naturalHeight);x.drawImage(LOGO,PAD+44-LOGO.naturalWidth*r/2,70-LOGO.naturalHeight*r/2,LOGO.naturalWidth*r,LOGO.naturalHeight*r)}
+ x.fillStyle='#fff';x.font='700 40px '+F;x.textBaseline='alphabetic';x.fillText('Daily management snapshot',PAD+112,72);
+ x.font='500 24px '+F;x.fillStyle='#f3d9cf';x.fillText('Civil Defense Building · 811024 · Technical Office',PAD+112,108);
+ x.textAlign='right';x.fillStyle='#fff';x.font='700 40px '+F;x.fillText(fd(TODAY),W-PAD,72);x.font='500 22px '+F;x.fillStyle='#f3d9cf';x.fillText(new Date(TODAY).toLocaleDateString('en-GB',{weekday:'long'}),W-PAD,108);x.textAlign='left';
+ cols.forEach((c,i)=>{const cx=PAD+i*(COLW+GAP),cy=TOP;x.fillStyle='#fff';x.beginPath();x.roundRect(cx,cy,COLW,Math.max(...colH),16);x.fill();x.fillStyle=C[c.c]||'#702020';x.fillRect(cx,cy,COLW,6);
+  x.font='700 25px '+F;x.fillStyle=C[c.c]||'#702020';x.fillText(c.h,cx+20,cy+46);let y=cy+86;
+  if(!c.rows.length){x.font='500 22px '+F;x.fillStyle='#8a7c7a';x.fillText('None',cx+20,y);return}
+  c.rows.forEach((r,j)=>{x.font=LF;x.fillStyle='#2a1f1f';r.l.forEach((ln,k)=>x.fillText(ln,cx+20,y+k*LH));x.font='800 28px '+F;x.textAlign='right';x.fillText(r.n,cx+COLW-20,y+2);x.textAlign='left';y+=r.l.length*LH+14;
+   if(j<c.rows.length-1){x.fillStyle='#efe5e0';x.fillRect(cx+20,y-24,COLW-40,1.5)}})});
+ const fy=TOP+Math.max(...colH)+56;x.font='600 24px '+F;x.fillStyle='#2a1f1f';x.fillText(`Shop drawings submitted: ${nf(d.k.sub1)} of ${nf(E1.length)} (${pct(d.k.sub1,E1.length)})`,PAD,fy);
+ x.textAlign='right';x.font='500 20px '+F;x.fillStyle='#8a7c7a';x.fillText('Vision Construction · Technical Office Control Center · '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),W-PAD,fy);x.textAlign='left';
+ const blob=await new Promise(r=>cv.toBlob(r,'image/png'));SNAP={sig,blob,busy:false};return blob}
+function prepSnap(){if(SNAP.busy||!$('#shareSnap'))return;SNAP.busy=true;snapBlob().catch(()=>{}).finally(()=>{SNAP.busy=false})}
+async function saveSnap(){try{const b=await snapBlob(),d=await window.claude?.use('downloads');if(d)await d.save({filename:snapName(),data:b});$('#copyMsg').textContent='Saved ✓'}catch(e){$('#copyMsg').textContent='Could not make the image.'}}
+async function shareSnap(){const msg=$('#copyMsg');
+ const go=b=>{const f=new File([b],snapName(),{type:'image/png'});if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:'Daily management snapshot '+fd(TODAY)}).then(()=>{msg.textContent='Shared ✓'}).catch(e=>{if(e&&e.name!=='AbortError'){msg.textContent='Sharing did not open here — the image was saved instead.';saveSnap()}})}else{msg.textContent='This browser cannot share pictures directly — the image was saved, send it from your files.';saveSnap()}};
+ if(SNAP.blob&&SNAP.sig===JSON.stringify(snapData().sec)+TODAY+E1.length){go(SNAP.blob);return}
+ msg.textContent='Preparing the image…';try{go(await snapBlob())}catch(e){msg.textContent='Could not make the image.'}}
 
 function vDash(){
  const k=calc(),R1=rowsBy(E1,VG(),e1s),T1=sumRows(R1),R2=rowsBy(E2,VG(),x=>x.st),T2=sumRows(R2);
@@ -1207,7 +1239,7 @@ function render(){
  if(!flip)scrollTo(0,y);flip=false;
  if(keep!==null){const q=$('#q');if(q){q.focus();q.setSelectionRange(keep,keep)}}
  {const th=$('#thread');if(th)th.scrollTop=th.scrollHeight}
- bell();setTimeout(autoEvents,0);setTimeout(saveKpi,0);
+ bell();setTimeout(autoEvents,0);setTimeout(saveKpi,0);setTimeout(prepSnap,300);
 }
 addEventListener('hashchange',()=>{flip=true;render();scrollTo(0,0)});
 
@@ -1285,7 +1317,8 @@ M.addEventListener('click',e=>{
  if(b=g('.chip[data-f]')){const k=route();ui[k][b.dataset.f]=b.dataset.v;ui[k].n=40;render();return}
  if(T.id==='more'){ui[route()].n+=60;render();return}
  if(b=g('[data-e1],[data-e2]')){b.dataset.e1!==undefined?detail('e1',+b.dataset.e1):detail('e2',+b.dataset.e2);return}
- if(T.id==='copySnap'){const tx=snapText(),ta=$('#snapTxt'),man=()=>{ta.hidden=false;ta.value=tx;ta.select();$('#copyMsg').textContent='Select and copy the text below'};try{navigator.clipboard.writeText(tx).then(()=>{$('#copyMsg').textContent='Copied ✓'},man)}catch(x){man()}return}
+ if(T.closest('#shareSnap')){shareSnap();return}
+ if(T.closest('#dlSnap')){saveSnap();return}
  if(b=g('[data-jtab]')){jTab=b.dataset.jtab;render();return}
  if(b=g('[data-nf]')){nFilter=b.dataset.nf;render();return}
  if(b=g('[data-mention]')){const ta=$('#pf textarea');if(ta){ta.value+=(ta.value&&!/\s$/.test(ta.value)?' ':'')+'@'+b.dataset.mention+' ';ta.focus()}return}
