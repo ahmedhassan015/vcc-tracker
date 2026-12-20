@@ -834,7 +834,7 @@ function composer(pid){
  const modes=IS_OWNER?[['msg','Message'],['status','Discipline status'],['order','Order']]:[['msg','Message']];
  const pre=chatMode==='status'?statusText(pid):'';
  return `${bar}<div class="chips" style="margin-top:12px">${modes.map(([k,l])=>`<button type="button" class="chip ${chatMode===k?'on':''}" data-cmode="${k}">${l}</button>`).join('')}</div>
- <form class="f" id="chatf" data-pid="${esc(pid)}" style="margin:0"><label class="w">${chatMode==='order'?'What needs to be done':chatMode==='status'?'Status (edit before sending)':'Message'}<textarea name="text" required maxlength="4000" style="height:${chatMode==='status'?'220px':'90px'}">${esc(pre)}</textarea></label>${chatMode==='order'?`<label>Due<input type="date" name="due" value="${addDays(TODAY,2)}" required></label>`:''}<div style="align-self:end"><button class="btn r" type="submit">Send</button></div></form>`;
+ <form class="f" id="chatf" data-pid="${esc(pid)}" style="margin:0"><label class="w">${chatMode==='order'?'What needs to be done':chatMode==='status'?'Status (edit before sending)':'Message'}<textarea name="text" required maxlength="4000" style="height:${chatMode==='status'?'220px':'90px'}">${esc(pre)}</textarea></label>${chatMode==='order'?`<label>Due<input type="date" name="due" value="${addDays(TODAY,2)}" required></label>`:''}<div style="align-self:end;display:flex;gap:10px;align-items:center"><button class="btn r" type="submit">Send</button><span class="cnt">${chatMode==='status'?'Shift+Enter or Send':'Enter to send · Shift+Enter for a new line'}</span></div></form>`;
 }
 function vChat(){
  if(dbState!=='on')return `<section class="sec"><h2>Messages</h2>${dbNote()}</section>`;
@@ -857,7 +857,7 @@ function vChat(){
 async function sendDM(pid,o){
  const p=person(pid),uid=IS_OWNER?(p&&p.uid):ME;if(!uid||!DB)return;const tx=(o.text||'').trim();if(!tx)return;
  const m={id:'x'+uid_(),from:ME,kind:IS_OWNER?chatMode:'msg',text:tx.slice(0,4000),ts:Date.now()};if(m.kind==='order'){m.due=o.due;m.st='open'}
- try{await DB.collection('dm/'+uid+'/m').doc(m.id).set(m);chatMode='msg';lastSent={pid:IS_OWNER?pid:(ownerP()||{}).id,text:(m.kind==='order'?'ORDER (due '+fd(m.due)+'): ':'')+tx};render();setTimeout(()=>{const t=$('#thread');if(t)t.scrollTop=t.scrollHeight},50)}catch(e){flash('Message not sent — you may only have view access.')}
+ try{await DB.collection('dm/'+uid+'/m').doc(m.id).set(m);chatMode='msg';lastSent={pid:IS_OWNER?pid:(ownerP()||{}).id,text:(m.kind==='order'?'ORDER (due '+fd(m.due)+'): ':'')+tx};const y=scrollY;flip=true;render();scrollTo(0,y);setTimeout(()=>{const t=$('#thread');if(t)t.scrollTop=t.scrollHeight;const ta=$('#chatf textarea');if(ta)ta.focus({preventScroll:true})},50)}catch(e){flash('Message not sent — you may only have view access.')}
 }
 async function setOrder(id,st){const uid=ME,T=DMS[uid];if(!T)return;const m=T.msgs.find(x=>x.id===id);if(!m)return;try{await DB.collection('dm/'+uid+'/m').doc(id).set({...m,st,[st+'At']:Date.now()})}catch(e){flash('Could not update.')}}
 const uid_=uid;
@@ -1176,6 +1176,8 @@ M.addEventListener('change',e=>{const T=e.target;
  if(T.dataset.off&&isMgr()){const S=SET(),off={...(S.off||{})},old=off[T.dataset.off]||0;off[T.dataset.off]=Math.max(0,Math.min(120,+T.value||0));save('settings',{...S,id:'main',off});audit('Target offset '+T.dataset.off,'',old,off[T.dataset.off])}
 });
 M.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.tap')){e.preventDefault();e.target.click()}});
+// chat: Enter sends, Shift+Enter starts a new line (the long discipline-status text keeps Enter for new lines)
+M.addEventListener('keydown',e=>{const T=e.target;if(e.key!=='Enter'||e.shiftKey||e.isComposing||e.keyCode===229||!T.matches('#chatf textarea')||chatMode==='status')return;e.preventDefault();if(!T.value.trim())return;const f=T.form;if(f.reportValidity()){f.requestSubmit?f.requestSubmit():f.querySelector('button[type=submit]').click()}});
 M.addEventListener('click',e=>{
  const T=e.target,g=s=>T.closest(s);let b;
  if(b=g('[data-seedteam]')){if(!isMgr()||COL.people.length)return;b.disabled=true;Promise.resolve([{"id":"mgr","n":"Ahmed Hassan","title":"Technical Office Manager","role":"Manager","d":[],"order":1},{"id":"muqet","n":"Eng. Muqet","title":"Civil & Architectural","role":"Engineer","d":["Civil","Architectural","Staircase","External","Utilities"],"order":2},{"id":"sanad","n":"Eng. Sanad","title":"Mechanical","role":"Engineer","d":["Mechanical"],"order":3},{"id":"amr","n":"Eng. Amr Hussein","title":"Electrical","role":"Engineer","d":["Electrical"],"order":4},{"id":"abdullah","n":"Eng. Abdullah Al Qasem","title":"ICT","role":"Engineer","d":["ICT"],"order":5},{"id":"mousa","n":"Eng. Mousa","title":"Document control","role":"Document Control","d":[],"order":6},{"id":"mussab","n":"Mr. Mussab","title":"Procurement","role":"Procurement","d":[],"order":7},{"id":"waleed","n":"Eng. Waleed Fadl","title":"Egypt — MEP shop drawings","role":"Back-office","d":["Mechanical","Electrical","ICT"],"order":8},{"id":"mostafa","n":"Eng. Mostafa Taha","title":"Egypt — Civil & Arch. shop drawings","role":"Back-office","d":["Civil","Architectural"],"order":9}]).then(T=>bulk('people',T,[],'Adding team')).then(()=>{audit('Team added','9 people','','');render()}).catch(()=>flash('Could not add the team.'));return}
