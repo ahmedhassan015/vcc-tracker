@@ -874,18 +874,61 @@ function peoplePicker(sel,exclude){
  return `<div class="w"><b style="font-size:13px">Who should see it (other disciplines it may affect)</b><div class="chips" style="flex-wrap:wrap;margin-top:6px">${Object.keys(byG).map(g=>`<button type="button" class="chip" data-pickg="${esc(g)}">+ ${esc(gName(g))}</button>`).join('')}</div>
  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px">${ps.map(p=>`<label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card)"><input type="checkbox" name="cc" value="${esc(p.id)}" ${sel.includes(p.id)?'checked':''} style="width:18px;height:18px;flex:none"><span>${esc(p.n)}<br><span class="cnt" style="margin:0">${esc(p.title||p.role)}</span></span></label>`).join('')}</div></div>`;
 }
+// ---------- RFI attachments: kept in the database in pieces (behind sign-in), any type, several per RFI
+const RFIMAX=10*1024*1024,RFITOT=40*1024*1024,RFIACC='.pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.heic,.tif,.tiff,.xlsx,.xls,.xlsm,.csv,.doc,.docx,.dwg,.zip,image/*';
+let RFIPEND=[],RFIDEL=new Set();
+const fsz=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+const ficon=n=>{const x=String(n).split('.').pop().toLowerCase();return /pdf/.test(x)?'PDF':/png|jpe?g|gif|webp|bmp|heic|tiff?/.test(x)?'IMG':/xls|csv/.test(x)?'XLS':/docx?/.test(x)?'DOC':x.slice(0,4).toUpperCase()}
+const fchip=n=>{const k=ficon(n),c={PDF:'D',IMG:'UR',XLS:'A',DOC:'SUB'}[k]||'NS';return `<span class="tag" style="background:var(--${c});color:${c==='NS'?'var(--ink)':'#fff'};min-width:38px;font-size:11px">${k}</span>`};
+function rfiAttList(r){const ex=((r&&r.files)||[]).filter(f=>!RFIDEL.has(f.id)),tot=ex.reduce((a,f)=>a+f.size,0)+RFIPEND.reduce((a,f)=>a+f.size,0);
+ return ex.map(f=>`<div class="it" style="padding:6px 0">${fchip(f.name)}<div><div class="t" style="font-size:14px">${esc(f.name)}</div><div class="m"><span>${fsz(f.size)}</span><span>attached</span></div></div><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-rfixdel="${esc(f.id)}">Remove</button></div>`).join('')+
+ RFIPEND.map((f,i)=>`<div class="it" style="padding:6px 0">${fchip(f.name)}<div><div class="t" style="font-size:14px">${esc(f.name)}</div><div class="m"><span>${fsz(f.size)}</span><span class="ok">new — uploads when you save</span></div></div><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-rfipdel="${i}">Remove</button></div>`).join('')+
+ (ex.length||RFIPEND.length?`<p class="cnt" style="margin:4px 0 0">${ex.length+RFIPEND.length} file(s) · ${fsz(tot)} of ${fsz(RFITOT)}</p>`:'<p class="cnt" style="margin:4px 0 0">No files yet.</p>')}
+function rfiAddFiles(files,r){const ex=((r&&r.files)||[]).filter(f=>!RFIDEL.has(f.id));let tot=ex.reduce((a,f)=>a+f.size,0)+RFIPEND.reduce((a,f)=>a+f.size,0);const bad=[];
+ [...files].forEach(f=>{if(f.size>RFIMAX){bad.push(f.name+' is over 10 MB');return}if(tot+f.size>RFITOT){bad.push(f.name+': the RFI is over 40 MB in total');return}tot+=f.size;RFIPEND.push(f)});if(bad.length)flash(bad.join(' · '))}
+async function rfiUpload(rid){const out=[],me=myPid()||'';for(let k=0;k<RFIPEND.length;k++){const f=RFIPEND[k];flash(`Uploading ${k+1} of ${RFIPEND.length}: ${f.name}…`);
+  const b=b64of(await f.arrayBuffer()),C=700000,n=Math.max(1,Math.ceil(b.length/C)),fid='f'+uid();
+  for(let i=0;i<n;i++)await DB.collection('rfiblob').doc(fid+'_'+i).set({id:fid+'_'+i,rfi:rid,b:b.slice(i*C,(i+1)*C)});
+  out.push({id:fid,name:f.name.slice(0,160),type:f.type||'',size:f.size,n,by:me,ts:Date.now()})}RFIPEND=[];return out}
+async function rfiDropFiles(fs){for(const f of fs)for(let i=0;i<(f.n||1);i++)try{await DB.collection('rfiblob').doc(f.id+'_'+i).delete()}catch(e){}}
+async function rfiBlob(f){let b='';for(let i=0;i<(f.n||1);i++){const d=await DB.collection('rfiblob').doc(f.id+'_'+i).get();if(!d.exists)throw new Error('missing');b+=d.data().b}
+ const bin=Uint8Array.from(atob(b),c=>c.charCodeAt(0));return new Blob([bin],{type:f.type||'application/octet-stream'})}
+async function rfiOpenFile(rid,fid,dl){const r=COL.rfi.find(x=>x.id===rid),f=r&&(r.files||[]).find(x=>x.id===fid);if(!f)return;const view=!dl&&/\.(pdf|png|jpe?g|gif|webp)$/i.test(f.name);
+ const w=view?window.open('','_blank'):null;if(w)w.document.write('<p style="font:16px system-ui;padding:20px">Opening '+esc(f.name)+'…</p>');flash('Loading '+f.name+'…');
+ try{const blob=await rfiBlob(f),url=URL.createObjectURL(blob);if(w){w.location.href=url}else{const d=await window.claude?.use('downloads');if(d)await d.save({filename:f.name,data:blob})}flash('Done.')}catch(e){if(w)w.close();flash('Could not load '+f.name+'.')}}
+async function rfiZip(rid){const r=COL.rfi.find(x=>x.id===rid);if(!r||!(r.files||[]).length)return;flash('Preparing the files…');
+ try{if(!window.JSZip)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+  const z=new JSZip(),seen={};for(const f of r.files){let n=f.name;seen[n]=(seen[n]||0)+1;if(seen[n]>1)n=n.replace(/(\.[^.]*)?$/,` (${seen[n]})$1`);z.file(n,await rfiBlob(f))}
+  const blob=await z.generateAsync({type:'blob'}),d=await window.claude?.use('downloads');if(d)await d.save({filename:(r.no+' attachments.zip').replace(/[^\w .-]/g,'_'),data:blob});flash('Done.')}catch(e){flash('Could not prepare the files.')}}
+// all reviewers answered and nobody reported a clash
+const rfiClear=r=>{const cc=r.cc||[];return cc.every(pid=>(r.resp||{})[pid]&&(r.resp||{})[pid].s!=='impact')};
+const rfiWaiting=r=>(r.cc||[]).filter(pid=>!(r.resp||{})[pid]).length;
+function rfiMail(r,to,note){const p=person(to);const files=(r.files||[]).map(f=>'- '+f.name+' ('+fsz(f.size)+')').join('\n');
+ const body=`Dear ${first(p?p.n:'')},\n\nPlease upload ${r.no} to Aconex. All disciplines have reviewed it with no clashes.\n\nRFI: ${r.no}\nSubject: ${r.subj}\nDiscipline: ${gName(r.g)}\nReply needed by: ${fd(r.need)||'—'}\nRelated documents: ${r.refs||'—'}\n\nQuestion:\n${r.desc||'—'}\n${files?'\nAttachments ('+(r.files||[]).length+'):\n'+files+'\n':''}${note?'\nNote: '+note+'\n':''}\nThe RFI and its attachments are in the Control Center (RFIs → ${r.no}):\n${APP_URL}#rfi\n\nPlease reply with the Aconex reference once it is uploaded.\n\nRegards,\n${pName(myPid())||(ownerP()||{}).n||'Technical Office'}`;
+ return `mailto:${encodeURIComponent(p&&p.email||'')}?subject=${encodeURIComponent(r.no+' — '+r.subj+' — please upload to Aconex')}&body=${encodeURIComponent(body)}`}
+function rfiAconexBox(r){const ax=r.aconex||{},me=myPid();
+ if(ax.st==='uploaded')return `<div class="msg" style="margin-top:12px">📤 <b>Uploaded to Aconex</b>${ax.ref?' · ref <b class="n">'+esc(ax.ref)+'</b>':''} · ${fd(ax.upOn)} by ${esc(pName(ax.upBy))}</div>`;
+ let h='';
+ if(ax.st==='sent'){h+=`<div class="msg" style="margin-top:12px;border-inline-start:4px solid var(--brand)">📤 <b>Sent for Aconex upload</b> to ${esc(pName(ax.to))} · ${fd(ax.on)}${ax.note?'<br>'+esc(ax.note):''}</div>`;
+  if(me===ax.to||isMgr())h+=`<form class="f" id="rfiupf" data-id="${esc(r.id)}" style="margin-top:8px"><label>Aconex reference<input name="ref" maxlength="80" placeholder="e.g. VCC-RFI-000123"></label><div style="align-self:end"><button class="btn r" type="submit">✓ Uploaded to Aconex</button></div></form>`}
+ if(!isMgr())return h;
+ const ok=rfiClear(r),wait=rfiWaiting(r),imp=(r.cc||[]).filter(pid=>((r.resp||{})[pid]||{}).s==='impact').length;
+ const opts=PPL().filter(p=>p.email).sort((a,b)=>(b.role==='Document Control')-(a.role==='Document Control')).map(p=>`<option value="${esc(p.id)}" ${p.id===(ax.to||dcId())?'selected':''}>${esc(p.n)} · ${esc(p.title||p.role)}</option>`).join('');
+ h+=`<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Send for Aconex upload</h3>${ok?`<p class="ok" style="margin:0 0 8px">✓ ${(r.cc||[]).length?'Every discipline reviewed it — no clashes.':'Nobody was picked for review.'}</p>`:`<p class="late" style="margin:0 0 8px">${wait?wait+' still to review':''}${wait&&imp?' · ':''}${imp?imp+' clash'+(imp>1?'es':'')+' reported':''} — you can send it once every discipline says no impact.</p>`}
+ ${opts?`<form class="f" id="rfiaxf" data-id="${esc(r.id)}" style="box-shadow:none;border:0;padding:0;margin:0"><label>Send to<select name="to" ${ok?'':'disabled'}>${opts}</select></label><label class="w">Note (optional)<input name="note" maxlength="300" ${ok?'':'disabled'}></label><div class="w act"><button class="btn r" type="submit" ${ok?'':'disabled'}>✉ ${ax.st==='sent'?'Send again':'Email'}</button>${(r.files||[]).length?`<button type="button" class="btn sm" data-rfizip="${esc(r.id)}">⬇ All files (.zip) to attach</button>`:''}</div></form><p class="cnt" style="margin:6px 0 0">Opens your email app with the RFI details and the link to its files, addressed to that person, and tells them in the app.</p>`:'<p class="cnt">Add an email for Document Control in Settings first.</p>'}</div>`;
+ return h}
 function vRfi(){
  const me=myPid(),todo=myRfiTodo(),all=COL.rfi.slice().sort((a,b)=>(b.ts||0)-(a.ts||0));
- const f=all.filter(r=>rfiF==='all'||(rfiF==='mine'?(r.cc||[]).includes(me)&&!((r.resp||{})[me])&&r.st!=='Closed':rfiF==='late'?rfiLate(r):rfiF==='impact'?Object.values(r.resp||{}).some(s=>s.s==='impact'):r.st===rfiF));
+ const f=all.filter(r=>rfiF==='all'||(rfiF==='mine'?(r.cc||[]).includes(me)&&!((r.resp||{})[me])&&r.st!=='Closed':rfiF==='late'?rfiLate(r):rfiF==='impact'?Object.values(r.resp||{}).some(s=>s.s==='impact'):rfiF==='ready'?!(r.aconex&&r.aconex.st)&&(r.cc||[]).length&&rfiClear(r)&&r.st!=='Closed':rfiF==='aconex'?r.aconex&&r.aconex.st==='sent':r.st===rfiF));
  const cnt=count(all,r=>r.st),can=!!me&&myRole()!=='Viewer'||isMgr();
- const tabs=[['all','All',all.length],['mine','For my review',todo.length],['Open','Open',cnt.Open||0],['late','Past required date',all.filter(rfiLate).length],['impact','Clash reported',all.filter(r=>Object.values(r.resp||{}).some(s=>s.s==='impact')).length],['Answered','Answered',cnt.Answered||0],['Closed','Closed',cnt.Closed||0]];
+ const tabs=[['all','All',all.length],['mine','For my review',todo.length],['Open','Open',cnt.Open||0],['late','Past required date',all.filter(rfiLate).length],['impact','Clash reported',all.filter(r=>Object.values(r.resp||{}).some(s=>s.s==='impact')).length],['ready','Ready for Aconex',all.filter(r=>!(r.aconex&&r.aconex.st)&&(r.cc||[]).length&&rfiClear(r)&&r.st!=='Closed').length],['aconex','Sent for Aconex',all.filter(r=>r.aconex&&r.aconex.st==='sent').length],['Answered','Answered',cnt.Answered||0],['Closed','Closed',cnt.Closed||0]];
  const waBar=rfiWA?(()=>{const r=COL.rfi.find(x=>x.id===rfiWA);if(!r)return '';return `<div class="msg"><b>${esc(r.no)} raised.</b> Everyone you picked sees it in the app now. Notify them on WhatsApp too: <div class="act">${(r.cc||[]).map(pid=>waNotifyText(pid,`RFI ${r.no} — ${r.subj}: please check it for clashes with your work.`)).join('')}<button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-rfiwadone="1">Done</button></div></div>`})():'';
  return `<section class="sec"><div class="sh2"><h2>RFIs</h2>${can&&dbState==='on'?'<button type="button" class="btn r" data-rfinew="1">+ New RFI</button>':''}</div><p class="lead">Whoever raises an RFI picks the people in other disciplines it may clash with. They get it in the app, “for information”, and answer whether it affects their work.</p>${dbNote()}${waBar}
  ${todo.length?`<div class="msg" style="border-inline-start:4px solid var(--brand)"><b>${todo.length} RFI${todo.length>1?'s':''} waiting for your review.</b> Open each one and say whether it affects your work.</div>`:''}
  ${rfiNew?rfiForm():''}
  <div class="chips">${tabs.map(t=>`<button type="button" class="chip ${rfiF===t[0]?'on':''}" data-rfif="${t[0]}">${t[1]} <b class="n">${t[2]}</b></button>`).join('')}</div>
  <div class="list">${f.map(r=>{const imp=Object.values(r.resp||{}).filter(s=>s.s==='impact').length,mine=(r.cc||[]).includes(me)&&!((r.resp||{})[me])&&r.st!=='Closed';
-  return `<div class="it tap ${mine?'unread':''}" role="button" tabindex="0" data-rfi="${esc(r.id)}"><span class="tag" style="background:var(--${r.st==='Closed'?'A':r.st==='Answered'?'UR':rfiLate(r)?'D':'C'})">${esc(r.st[0])}</span><div><div class="t">${esc(r.no)} — ${esc(r.subj)}</div><div class="m"><span>${esc(gName(r.g))}</span><span>by ${esc(pName(r.by))}</span><span>Raised <b class="n">${fd(r.raised)}</b></span><span class="${rfiLate(r)?'late':''}">Reply needed <b class="n">${fd(r.need)}</b></span>${imp?`<span class="late">⚠ ${imp} clash${imp>1?'es':''} reported</span>`:''}</div><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${(r.cc||[]).map(pid=>respChip(r,pid)).join('')}</div></div></div>`}).join('')||'<p class="cnt" style="padding:12px 0">No RFIs here.</p>'}</div></section>`;
+  return `<div class="it tap ${mine?'unread':''}" role="button" tabindex="0" data-rfi="${esc(r.id)}"><span class="tag" style="background:var(--${r.st==='Closed'?'A':r.st==='Answered'?'UR':rfiLate(r)?'D':'C'})">${esc(r.st[0])}</span><div><div class="t">${esc(r.no)} — ${esc(r.subj)}</div><div class="m"><span>${esc(gName(r.g))}</span><span>by ${esc(pName(r.by))}</span><span>Raised <b class="n">${fd(r.raised)}</b></span><span class="${rfiLate(r)?'late':''}">Reply needed <b class="n">${fd(r.need)}</b></span>${imp?`<span class="late">⚠ ${imp} clash${imp>1?'es':''} reported</span>`:''}${(r.files||[]).length?`<span>📎 ${r.files.length}</span>`:''}${r.aconex&&r.aconex.st==='uploaded'?'<span class="ok">✓ On Aconex</span>':r.aconex&&r.aconex.st==='sent'?`<span style="color:var(--pri)">📤 For Aconex — ${esc(first(pName(r.aconex.to)))}</span>`:(r.cc||[]).length&&rfiClear(r)&&r.st!=='Closed'?'<span class="ok">✓ All reviewed — ready for Aconex</span>':''}</div><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${(r.cc||[]).map(pid=>respChip(r,pid)).join('')}</div></div></div>`}).join('')||'<p class="cnt" style="padding:12px 0">No RFIs here.</p>'}</div></section>`;
 }
 function rfiForm(){const r=rfiNew;
  return `<div class="card" style="margin-bottom:14px"><h3>${r.id?'Edit '+esc(r.no):'New RFI'}</h3><form class="f" id="rfif" style="box-shadow:none;border:0;padding:0;margin:0">
@@ -893,6 +936,7 @@ function rfiForm(){const r=rfiNew;
  <label>Raised on<input type="date" name="raised" value="${esc(r.raised)}"></label><label>Reply needed by<input type="date" name="need" value="${esc(r.need||'')}"></label>
  <label class="w">Subject<input name="subj" required maxlength="200" value="${esc(r.subj||'')}"></label><label class="w">Question / description<textarea name="desc" maxlength="3000" style="height:110px">${esc(r.desc||'')}</textarea></label>
  <label class="w">Related drawings / documents<input name="refs" maxlength="400" value="${esc(r.refs||'')}" placeholder="e.g. 811024-VCC-ZN2-1GS06-L01-SPD-EL-010304"></label>
+ <div class="w"><b style="font-size:13px">Attachments</b> <span class="cnt">— images, PDF, Excel, Word… several files, up to 10 MB each</span><div style="margin-top:6px"><input type="file" id="rfifile" multiple accept="${RFIACC}"></div><div class="list flat" id="rfiatt" style="margin-top:6px">${rfiAttList(r)}</div></div>
  ${peoplePicker(r.cc||[],r.by||myPid())}
  <div class="w act"><button class="btn r" type="submit">${r.id?'Save':'Raise RFI and notify'}</button><button type="button" data-rficancel="1">Cancel</button></div></form></div>`}
 function rfiDetail(id){
@@ -900,8 +944,11 @@ function rfiDetail(id){
  const row=(l,v)=>v?`<tr><th>${l}</th><td style="white-space:pre-wrap">${refLinks(v)}</td></tr>`:'';
  let h=`<h3>${esc(r.no)} — ${esc(r.subj)}</h3><p>${tag(r.st==='Closed'?'A':r.st==='Answered'?'UR':'C')} <b>${esc(r.st)}</b>${rfiLate(r)?' <span class="late">· past required date</span>':''}</p>
  <table class="t">${row('Discipline',gName(r.g))}${row('Raised by',pName(r.by))}${row('Raised on',fd(r.raised))}${row('Reply needed by',fd(r.need))}${row('Question',r.desc)}${row('Related documents',r.refs)}${r.reply?row('Consultant reply',r.reply)+row('Replied on',fd(r.replied)):''}</table>
+ ${(r.files||[]).length?`<h3 style="margin-top:14px">Attachments <span class="cnt">(${r.files.length})</span></h3><div class="list flat">${r.files.map(f=>`<div class="it" style="padding:6px 0">${fchip(f.name)}<div><div class="t" style="font-size:14px">${esc(f.name)}</div><div class="m"><span>${fsz(f.size)}</span><span>by ${esc(first(pName(f.by)))}</span></div></div><div class="act" style="margin:0">${/\.(pdf|png|jpe?g|gif|webp)$/i.test(f.name)?`<button type="button" class="btn sm" data-rfiopen="${esc(r.id)}|${esc(f.id)}">Open</button>`:''}<button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-rfidl="${esc(r.id)}|${esc(f.id)}">Download</button></div></div>`).join('')}</div>${r.files.length>1?`<p style="margin:6px 0 0"><button type="button" class="btn sm" data-rfizip="${esc(r.id)}">⬇ Download all (.zip)</button></p>`:''}`:''}
+ ${canAdmin&&r.st!=='Closed'?`<p style="margin:8px 0 0"><label class="btn sm" style="background:var(--NS);color:var(--ink);cursor:pointer">+ Add files<input type="file" id="rfiaddf" data-id="${esc(r.id)}" multiple accept="${RFIACC}" hidden></label></p>`:''}
  <h3 style="margin-top:14px">Review by other disciplines</h3><div class="list flat">${(r.cc||[]).map(pid=>{const s=(r.resp||{})[pid];return `<div class="it"><span class="tag" style="background:var(--${s?(s.s==='impact'?'D':'A'):'NS'});color:${s?'#fff':'var(--ink)'}">${s?(s.s==='impact'?'⚠':'✓'):'•'}</span><div><div class="t">${esc(pName(pid))}</div><div class="m"><span>${s?(s.s==='impact'?'Affects my work':'Seen — no impact'):'Not reviewed yet'}</span>${s?`<span class="n">${new Date(s.ts).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</span>`:''}</div>${s&&s.c?`<div class="m" style="white-space:pre-wrap">${esc(s.c)}</div>`:''}${!s&&canAdmin?`<div style="margin-top:4px">${waNotifyText(pid,`Reminder: RFI ${r.no} — ${r.subj} is waiting for your review.`)}</div>`:''}</div></div>`}).join('')||'<p class="cnt">Nobody picked.</p>'}</div>`;
  if(isCc&&r.st!=='Closed')h+=`<form class="f" id="rfirf" data-id="${esc(r.id)}" style="margin-top:12px"><label class="w">${mine?'Update your review':'Your review'} — comment (required if it affects your work)<textarea name="c" maxlength="1500">${esc(mine?mine.c||'':'')}</textarea></label><div class="w act"><button type="submit" class="btn r" name="s" value="none">✓ Seen — no impact on my work</button><button type="submit" class="btn" style="background:var(--D);color:#fff" name="s" value="impact">⚠ It affects my work</button></div></form>`;
+ h+=rfiAconexBox(r);
  if(canAdmin)h+=`<form class="f" id="rfiaf" data-id="${esc(r.id)}" style="margin-top:12px"><label>Status<select name="st">${RFIST.map(s=>`<option ${r.st===s?'selected':''}>${s}</option>`).join('')}</select></label><label>Replied on<input type="date" name="replied" value="${esc(r.replied||'')}"></label><label class="w">Consultant reply<textarea name="reply" maxlength="3000">${esc(r.reply||'')}</textarea></label><div class="w act"><button class="btn r" type="submit">Save</button><button type="button" data-rfiedit="${esc(r.id)}">Edit RFI / people</button></div></form>`;
  $('#dlgBody').innerHTML=h;const d=$('#dlg');if(!d.open){try{d.showModal()}catch(e){d.setAttribute('open','')}}
 }
@@ -911,7 +958,11 @@ async function saveRfi(f){
  const o=Object.fromEntries(new FormData(f).entries()),cc=[...f.querySelectorAll('input[name=cc]:checked')].map(i=>i.value),old=rfiNew&&rfiNew.id?COL.rfi.find(x=>x.id===rfiNew.id):null;
  const no=(o.no||'').trim();if(!old&&COL.rfi.some(x=>x.no===no)){flash('This RFI number already exists.');return}
  const r={...(old||{}),id:old?old.id:'rfi'+uid(),no,g:o.g,raised:o.raised||TODAY,need:o.need||'',subj:o.subj.trim(),desc:(o.desc||'').trim(),refs:(o.refs||'').trim(),cc,by:old?old.by:(myPid()||''),st:old?old.st:'Open',resp:old?old.resp||{}:{},ts:old?old.ts:Date.now(),upd:Date.now()};
- await save('rfi',r);const added=cc.filter(p=>!(old&&(old.cc||[]).includes(p)));
+ const btn=f.querySelector('button[type=submit]');if(btn){btn.disabled=true;btn.textContent='Saving…'}
+ const gone=((old&&old.files)||[]).filter(x=>RFIDEL.has(x.id));let added0=[];
+ try{added0=await rfiUpload(r.id)}catch(e){flash('A file could not be uploaded — nothing was saved. Try again.');if(btn){btn.disabled=false;btn.textContent='Save'}return}
+ r.files=((old&&old.files)||[]).filter(x=>!RFIDEL.has(x.id)).concat(added0);RFIDEL=new Set();
+ await save('rfi',r);if(gone.length)rfiDropFiles(gone);if(added0.length||gone.length)audit('RFI attachments',r.no,gone.map(x=>x.name).join(', '),added0.map(x=>x.name).join(', '));const added=cc.filter(p=>!(old&&(old.cc||[]).includes(p)));
  audit(old?'RFI edited':'RFI raised',r.no,'',r.subj+(added.length?' · for review: '+added.map(p=>first(pName(p))).join(', '):''));
  if(added.length)note('rfi'+r.id+hsh(added.join()),'rfi',`${r.no} — ${r.subj}: for review by ${added.map(p=>pName(p)).join(', ')}`,r.no);
  rfiNew=null;rfiWA=added.length?r.id:null;render();
@@ -1164,6 +1215,7 @@ addEventListener('hashchange',()=>{flip=true;render();scrollTo(0,0)});
 const M=$('#main');
 M.addEventListener('input',e=>{if(e.target.id==='siteq'){siteF.q=e.target.value;const pos=e.target.selectionStart;render();const el=$('#siteq');if(el){el.focus();el.setSelectionRange(pos,pos)}return}if(e.target.id==='planq'){planF.q=e.target.value;const pos=e.target.selectionStart;render();const el=$('#planq');if(el){el.focus();el.setSelectionRange(pos,pos)}return}if(e.target.id==='q'){const k=route();ui[k].q=e.target.value;ui[k].n=40;render()}});
 M.addEventListener('change',e=>{const T=e.target;
+ if(T.id==='rfifile'&&T.files.length){rfiAddFiles(T.files,rfiNew);T.value='';const el=$('#rfiatt');if(el)el.innerHTML=rfiAttList(rfiNew);return}
  if(T.id==='syncfile'&&T.files[0]){readLog(T.files[0]);T.value=''}
  if(T.id==='xerfile'&&T.files[0]){readXer(T.files[0]);T.value=''}
  if(T.dataset.imp&&T.files[0]){impRead(T.dataset.imp,T.files[0]);T.value='';return}
@@ -1211,8 +1263,10 @@ M.addEventListener('click',e=>{
  if(b=g('[data-plancopy]')){const tx=planSummary(planRows());try{navigator.clipboard.writeText(tx).then(()=>flash('Copied ✓'),()=>flash('Copy failed'))}catch(x){}return}
  if(b=g('[data-plansend]')){planSend();return}
  if(b=g('[data-plansrc]')){if(!canEditLog())return;const S=SET(),v=b.dataset.plansrc;if((S.planSrc||'log')===v)return;save('settings',{...S,id:'main',planSrc:v});audit('Planned dates source',' ',S.planSrc||'log',v);note('plan'+Date.now(),'sync','Planned dates now come from '+(v==='xer'?'the XER':'the logs'));return}
- if(b=g('[data-rfinew]')){rfiNew={no:nextRfiNo(),g:(myDisc()||['Civil'])[0],raised:TODAY,need:addDays(TODAY,7),cc:[]};render();return}
- if(b=g('[data-rficancel]')){rfiNew=null;render();return}
+ if(b=g('[data-rfipdel]')){RFIPEND.splice(+b.dataset.rfipdel,1);const el=$('#rfiatt');if(el)el.innerHTML=rfiAttList(rfiNew);return}
+ if(b=g('[data-rfixdel]')){RFIDEL.add(b.dataset.rfixdel);const el=$('#rfiatt');if(el)el.innerHTML=rfiAttList(rfiNew);return}
+ if(b=g('[data-rfinew]')){RFIPEND=[];RFIDEL=new Set();rfiNew={no:nextRfiNo(),g:(myDisc()||['Civil'])[0],raised:TODAY,need:addDays(TODAY,7),cc:[]};render();return}
+ if(b=g('[data-rficancel]')){RFIPEND=[];RFIDEL=new Set();rfiNew=null;render();return}
  if(b=g('[data-rfiwadone]')){rfiWA=null;render();return}
  if(b=g('[data-rfif]')){rfiF=b.dataset.rfif;render();return}
  if(b=g('[data-pickg]')){const gg=b.dataset.pickg;document.querySelectorAll('#rfif input[name=cc]').forEach(i=>{const p=person(i.value);if(p&&((p.d||[]).includes(gg)||p.role===gg))i.checked=true});return}
@@ -1280,10 +1334,14 @@ M.addEventListener('submit',e=>{
  if(f.classList.contains('tplf')){if(!isMgr())return;const k=f.dataset.tpl,S=SET(),tp={...(S.tpl||{})};tp[k]={s:(o.s||'').slice(0,200),b:(o.b||'').slice(0,3000)};save('settings',{...S,id:'main',tpl:tp});audit('Email template saved',k,'','');return}
 });
 $('#dlgX').addEventListener('click',()=>{try{$('#dlg').close()}catch(x){$('#dlg').removeAttribute('open')}});
-$('#dlg').addEventListener('change',e=>{const F=e.target.form;if(F&&F.id==='personf'&&e.target.name==='role')personRole(F)});
+$('#dlg').addEventListener('change',async e=>{const T=e.target;if(T.id==='rfiaddf'&&T.files.length){const r=COL.rfi.find(x=>x.id===T.dataset.id);if(!r)return;RFIPEND=[];RFIDEL=new Set();rfiAddFiles(T.files,r);if(!RFIPEND.length)return;try{const add=await rfiUpload(r.id);const cur=COL.rfi.find(x=>x.id===r.id)||r;await save('rfi',{...cur,files:(cur.files||[]).concat(add),upd:Date.now()});audit('RFI attachments',r.no,'',add.map(x=>x.name).join(', '));flash('Added '+add.length+' file(s).');setTimeout(()=>rfiDetail(r.id),300)}catch(x){flash('A file could not be uploaded.')}return}
+ const F=e.target.form;if(F&&F.id==='personf'&&e.target.name==='role')personRole(F)});
 $('#dlg').addEventListener('click',e=>{if(e.target.id==='dlg'){try{e.target.close()}catch(x){}return}
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.dlgclose){closeDlg();return}
+ if(b.dataset.rfiopen){const [r,f]=b.dataset.rfiopen.split('|');rfiOpenFile(r,f,false);return}
+ if(b.dataset.rfidl){const [r,f]=b.dataset.rfidl.split('|');rfiOpenFile(r,f,true);return}
+ if(b.dataset.rfizip){rfiZip(b.dataset.rfizip);return}
  if(b.dataset.iredit){irDetail(b.dataset.iredit,true);return}
  if(b.dataset.tko){const id=b.dataset.tko,r=COL.ir.find(x=>x.id===id),t=tkoOf(id);TKO={id,lines:t?(t.lines||[]).map(l=>({...l})):((r&&r.boq||[]).map(c=>({boq:c,q:0,rm:''}))).concat(t||(r&&(r.boq||[]).length)?[]:[{boq:'',q:0,rm:''}])};closeDlg();location.hash='ir';render();scrollTo(0,0);return}
  if(b.dataset.rfiedit){const r=COL.rfi.find(x=>x.id===b.dataset.rfiedit);if(r){rfiNew={...r};closeDlg();location.hash='rfi';render();scrollTo(0,0)}return}
@@ -1297,6 +1355,9 @@ $('#dlg').addEventListener('click',e=>{if(e.target.id==='dlg'){try{e.target.clos
 function keepDraft(x){EDIT.draft=x;editForm()}
 $('#dlg').addEventListener('submit',e=>{e.preventDefault();const F=e.target;
   if(F.id==='personf'){savePerson(F);return}
+  if(F.id==='rfiaxf'){const r=COL.rfi.find(x=>x.id===F.dataset.id),o=Object.fromEntries(new FormData(F).entries());if(!r||!o.to||!isMgr()||!rfiClear(r))return;const url=rfiMail(r,o.to,(o.note||'').trim());
+   save('rfi',{...r,aconex:{st:'sent',to:o.to,by:myPid()||'',on:TODAY,ts:Date.now(),note:(o.note||'').trim().slice(0,300)},upd:Date.now()});audit('RFI sent for Aconex',r.no,'',pName(o.to));note('rax'+r.id+Date.now(),'rfi',`${r.no} — ${r.subj}: ${pName(o.to)}, please upload it to Aconex`,r.no);location.href=url;setTimeout(()=>rfiDetail(r.id),400);return}
+  if(F.id==='rfiupf'){const r=COL.rfi.find(x=>x.id===F.dataset.id),o=Object.fromEntries(new FormData(F).entries());if(!r)return;save('rfi',{...r,aconex:{...(r.aconex||{}),st:'uploaded',ref:(o.ref||'').trim().slice(0,80),upBy:myPid()||'',upOn:TODAY},upd:Date.now()});audit('RFI uploaded to Aconex',r.no,'',(o.ref||'').trim());note('rup'+r.id,'rfi',`${r.no} uploaded to Aconex${o.ref?' · '+o.ref.trim():''} by ${pName(myPid())}`,r.no);setTimeout(()=>rfiDetail(r.id),400);return}
  if(F.id==='irf'){saveIr(F);return}
  if(F.id==='rfirf'){respondRfi(F.dataset.id,(e.submitter&&e.submitter.value)||'none',new FormData(F).get('c')||'');return}
  if(F.id==='rfiaf'){const r=COL.rfi.find(x=>x.id===F.dataset.id),o=Object.fromEntries(new FormData(F).entries());if(r){save('rfi',{...r,st:o.st,reply:(o.reply||'').trim(),replied:o.replied||'',upd:Date.now()});audit('RFI updated',r.no,r.st,o.st);if(o.st!==r.st)note('rfs'+r.id+o.st,'rfi',`${r.no} is now ${o.st}`,r.no)}closeDlg();return}
