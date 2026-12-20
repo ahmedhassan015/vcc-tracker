@@ -34,7 +34,7 @@ const ui={e1:{q:'',g:'all',s:'all',n:40},e2:{q:'',g:'all',s:'all',n:40}};
 let jTab='missing',nFilter='all',ACXMSG='',IMPMSG='';
 
 // ---------- data model
-const e1s=x=>{if(!x.rv.length)return 'NS';const c=x.rv[x.rv.length-1][3];return c||'UR'};
+const e1s=x=>{if(typeof x.fc==='string')return x.fc||'NS';if(!x.rv.length)return 'NS';const c=x.rv[x.rv.length-1][3];return c||'UR'};
 const e1last=x=>x.rv.length?x.rv[x.rv.length-1]:null;
 const e1key=x=>x.no||('NO-NUMBER-'+x._i);
 const e2key=x=>'E2-'+x.g+'-'+x.sr;
@@ -207,7 +207,7 @@ function parseE1(wb){
    if(!isDoc){if(!as||as==='DRAWING LIST PACKAGE'||as==='DRAWING'||as.includes('PACKAGE'))return;if(S(r[17]).includes('Total'))grp=as;else if(as.length<=3&&as===as.toUpperCase()){sub=as;sec='';grp=''}else{sec=as;grp=''}return}
    if(!S(r[1]))return;const rv=[];for(let k=0;k<6;k++){const x=r[17+3*k],y=r[18+3*k],z=r[19+3*k];if(x||y||z)rv.push([k,D(x)||S(x)||null,D(y)||S(y)||null,S(z).toUpperCase()])}
    const no=typeof a==='string'&&a.trim().startsWith('811024')?a.trim():'';
-   out.push({no,err:no?'':(as||'#VALUE!'),t:S(r[1]),g:G[sh],sub,sec,grp,fl:S(r[10]),ps:D(r[15]),pa:D(r[16]),rv,p6:S(r[44]),sa:S(r[45]),aa:S(r[46]),cs:+r[50]||0,ca:+r[51]||0,rm:S(r[42])})})}
+   out.push({no,err:no?'':(as||'#VALUE!'),t:S(r[1]),g:G[sh],sub,sec,grp,fl:S(r[10]),ps:D(r[15]),pa:D(r[16]),rv,p6:S(r[44]),sa:S(r[45]),aa:S(r[46]),cs:+r[50]||0,ca:+r[51]||0,rm:S(r[42]),fc:S(r[41]).toUpperCase()})})}
  return out;
 }
 function parseE2(wb){
@@ -215,7 +215,7 @@ function parseE2(wb){
  if(wb.Sheets['BL Packages']){const B=XLSX.utils.sheet_to_json(wb.Sheets['BL Packages'],{header:1,raw:true,defval:null}),hi=B.findIndex(r=>r&&r[0]==='#');if(hi>=0){const H=B[hi].map(S),ip=H.indexOf('PO Activity ID'),id=H.indexOf('Delivery Activity ID');B.slice(hi+1).forEach(r=>{if(r&&typeof r[0]==='number')BLM[S(r[1])]=[S(r[ip]),S(r[id])]})}}
  for(const sh of ['Civil','Electrical','Architectural','Mechanical','ICT','Utilities']){if(!wb.Sheets[sh])continue;const RR=XLSX.utils.sheet_to_json(wb.Sheets[sh],{header:1,raw:true,defval:null}),o=S((RR[5]||[])[30])==='Remarks'?1:0;
   RR.forEach((r,i)=>{if(i<7||!r||!S(r[4])||typeof r[0]!=='number')return;const l=(S(r[5])||S(r[31])).toLowerCase();
-   out.push({g:sh,sr:r[0],t:S(r[4]),ss:S(r[3]),lead:l.startsWith('long')?'long':l.startsWith('short')?'short':'',no:S(r[6]),v:S(r[7]),br:S(r[8]),sup:S(r[9]),msp:D(r[11]),msa:D(r[12]),map:D(r[13]),maa:D(r[14]),rev:S(r[15]),st:S(r[16]).toUpperCase()||'NS',pop:D(r[17]),poa:D(r[18])||S(r[18])||null,pos:S(r[19]),d1p:D(r[20]),d1a:D(r[21]),dls:S(r[26]),bl:S(r[30+o]),rm:S(r[29+o]),boq:S(r[1]),sa:S(r[35+o]),aa:S(r[36+o]),pact:(BLM[S(r[30+o])]||[])[0]||'',dact:(BLM[S(r[30+o])]||[])[1]||''})})}
+   out.push({g:sh,sr:r[0],t:S(r[4]),ss:S(r[3]),lead:l.startsWith('long')?'long':l.startsWith('short')?'short':'',no:S(r[6]),v:S(r[7]),br:S(r[8]),sup:S(r[9]),msp:D(r[11]),msa:D(r[12]),map:D(r[13]),maa:D(r[14]),rev:S(r[15]),st:S(r[16]).toUpperCase()||'NS',pop:D(r[17]),poa:D(r[18])||S(r[18])||null,pos:S(r[19]),d1p:D(r[20]),d1a:D(r[21]),dls:S(r[26]),bl:S(r[30+o]),rm:S(r[29+o]),boq:S(r[1]),sa:S(r[35+o]),aa:S(r[36+o]),pact:(BLM[S(r[30+o])]||[])[0]||'',dact:(BLM[S(r[30+o])]||[])[1]||'',u:+r[39+o]===1?1:0,is:S(r[41+o]).toUpperCase(),il:S(r[42+o]).toLowerCase().startsWith('long')?'long':S(r[42+o]).toLowerCase().startsWith('short')?'short':'',idg:S(r[43+o]),w:/stair/i.test(S(r[44+o]))?'Staircase':'Building'})})}
  return out;
 }
 // ---------- LIVE LOG: the app is the source of truth for E1 / E2
@@ -236,7 +236,7 @@ function rebuild(){
  ['e1','e2'].forEach(kind=>{const docs=COL[kind]||[];LIVE[kind]=docs.length>0;
   const arr=LIVE[kind]?docs.map(d=>fromDoc(d,kind)):BUNDLE[kind].map(x=>({...x}));
   if(kind==='e1'){arr.sort((a,b)=>(a.ord??1e9)-(b.ord??1e9));E1=arr}else{arr.sort((a,b)=>(a.ord??1e9)-(b.ord??1e9));E2=arr}
-  if(LIVE[kind]){const ts=Math.max(...docs.map(d=>d.ts||0));ROWD[kind]=ts?dstr(new Date(ts)):ROWD[kind]}});
+  if(LIVE[kind]){const ts=Math.max(...docs.map(d=>d.ts||0));TSMAX[kind]=ts;ROWD[kind]=ts?dstr(new Date(ts)):ROWD[kind]}});
  if(!LIVE.e1){const ks=keysE1(E1);E1.forEach((x,i)=>{x._k=ks[i]})}else E1.forEach(x=>x._k=x.k);
  E2.forEach(x=>x._k=x.k||keyE2(x));
  E1.forEach((x,i)=>x._i=i);E2.forEach((x,i)=>x._i=i);ACXR.sig='';
@@ -322,17 +322,19 @@ async function readLog(file){
    const diffs=FIELDS[kind].filter(([f])=>fv(o,f)!==fv(x,f)).map(([f,l])=>[l,f==='rv'?rvTxt(o):fv(o,f),f==='rv'?rvTxt(x):fv(x,f)]);
    if(diffs.length)chg.push({x,o,diffs});else same.push(x)});
   const gone=cur.filter(x=>!seen.has(x._k));
-  SYNC={kind,file:file.name,rows,add,chg,same,gone,buf:BUF};SYNCMSG='';render();
+  const mig=same.filter(x=>{const o=byK[x._k];return kind==='e1'?o.fc===undefined:o.u===undefined});let sum=null;try{sum=parseSum(wb,kind,file.name)}catch(e){}
+  SYNC={kind,file:file.name,rows,add,chg,same,gone,buf:BUF,mig,sum};SYNCMSG='';render();
  }catch(e){SYNCMSG='Could not read this file.';render()}
 }
 async function applySync(removeGone){
  const S=SYNC;if(!S||!DB||BUSY)return;const me=myPid()||'',ts=Date.now(),idf=S.kind==='e1'?docIdE1:docIdE2,col=S.kind;
  const keep=(x)=>{const o=LIVE[col]?(col==='e1'?E1:E2).find(y=>y._k===x._k):null;return o&&o.id?o.id:idf(x._k)};
- let sets=[...S.add,...S.chg.map(c=>c.x)];
+ let sets=[...S.add,...S.chg.map(c=>c.x),...(S.mig||[])];
  if(!LIVE[col])sets=S.rows; // first sync starts the live log with every row of the file
  const docs=sets.map(x=>({...toDoc(x,col,x._k),id:keep(x),ord:x.ord,ts,by:me,src:'Excel sync: '+S.file.slice(0,60)}));
  const dels=removeGone&&LIVE[col]?S.gone.map(x=>x.id).filter(Boolean):[];
  await bulk(col,docs,dels,'Syncing '+col.toUpperCase());
+ if(S.sum)try{await DB.collection('settings').doc('sum_'+col).set({...JSON.parse(JSON.stringify(S.sum)),id:'sum_'+col,ts:Date.now()+1000,by:me})}catch(e){}
  if(HOSTED&&S.buf){try{await saveTpl(col,S.buf,S.file)}catch(e){flash('The log synced, but its Excel layout could not be saved for export.')}}
  audit(col.toUpperCase()+' synced from Excel',S.file,'',`${S.add.length} new · ${S.chg.length} changed${dels.length?' · '+dels.length+' removed':''}`,'sync');
  S.chg.forEach(c=>{const rv=c.diffs.find(d=>d[0]==='Revisions'||d[0]==='Status');if(rv&&/\b[CD]\b/.test(rv[2])&&rv[1]!==rv[2])note('cd'+hsh(c.x._k+rv[2]),'late',`${c.x.no||c.x.t}: now ${rv[2]}`,c.x.no)});
@@ -465,8 +467,8 @@ function readEdit(){
  const f=$('#editf'),o=Object.fromEntries(new FormData(f).entries()),{kind,i}=EDIT,isNew=i<0,base=isNew?{}:{...logView((kind==='e1'?E1:E2)[i])};delete base.__log;delete base.__xd;
  const S=v=>(v||'').trim(),Dv=v=>S(v)||null;
  if(kind==='e1'){const rv=[];let r=0;while(o['r'+r]!==undefined){const s=Dv(o['s'+r]),p=Dv(o['p'+r]),c=S(o['c'+r]);if(s||p||c)rv.push([+o['r'+r],s,p,c]);r++}
-  return {...base,no:S(o.no),err:S(o.no)?'':base.err||'',t:S(o.t),g:o.g,grp:S(o.grp),fl:S(o.fl),ps:Dv(o.ps),pa:Dv(o.pa),p6:S(o.p6),rm:S(o.rm),rv,sub:base.sub||'',sec:base.sec||'',sa:base.sa||'',aa:base.aa||'',cs:base.cs||0,ca:base.ca||0}}
- return {...base,t:S(o.t),g:o.g,sr:o.sr===''?base.sr:+o.sr,ss:S(o.ss),lead:o.lead,no:S(o.no),v:S(o.v),br:S(o.br),sup:S(o.sup),st:o.st,rev:S(o.rev),msp:Dv(o.msp),msa:Dv(o.msa),map:Dv(o.map),maa:Dv(o.maa),pop:Dv(o.pop),poa:Dv(o.poa),pos:S(o.pos),d1p:Dv(o.d1p),d1a:Dv(o.d1a),dls:S(o.dls),rm:S(o.rm)};
+  return {...base,no:S(o.no),err:S(o.no)?'':base.err||'',t:S(o.t),g:o.g,grp:S(o.grp),fl:S(o.fl),ps:Dv(o.ps),pa:Dv(o.pa),p6:S(o.p6),rm:S(o.rm),rv,sub:base.sub||'',sec:base.sec||'',sa:base.sa||'',aa:base.aa||'',cs:base.cs||0,ca:base.ca||0,fc:JSON.stringify(rv)===JSON.stringify(base.rv||[])?(base.fc===undefined?null:base.fc):null}}
+ return {...base,is:o.st===base.st&&base.is?base.is:(isApp(o.st)?'AB':o.st==='C'||o.st==='D'?'CD':o.st==='UR'?'UR':'NS'),il:base.il||o.lead,t:S(o.t),g:o.g,sr:o.sr===''?base.sr:+o.sr,ss:S(o.ss),lead:o.lead,no:S(o.no),v:S(o.v),br:S(o.br),sup:S(o.sup),st:o.st,rev:S(o.rev),msp:Dv(o.msp),msa:Dv(o.msa),map:Dv(o.map),maa:Dv(o.maa),pop:Dv(o.pop),poa:Dv(o.poa),pos:S(o.pos),d1p:Dv(o.d1p),d1a:Dv(o.d1a),dls:S(o.dls),rm:S(o.rm)};
 }
 async function saveEdit(){
  const {kind,i}=EDIT,isNew=i<0,x=readEdit();if(!x.t){flash('Title is required.');return}
@@ -517,40 +519,132 @@ function snapCard(){const d=snapData();
  <div class="sg">${d.sec.map(([h,c,it])=>{const r=it.filter(x=>x[0]>0);return `<div class="sb"><b style="color:var(--${c})">${h}</b>${r.length?`<ul>${r.map(x=>`<li><span>${x[1]}</span><b class="n">${nf(x[0])}</b></li>`).join('')}</ul>`:'<p class="cnt">None</p>'}</div>`}).join('')}</div>
  <p class="cnt" id="copyMsg" aria-live="polite"></p></div>`}
 // ---------- the snapshot as a picture (same layout, VCC colours) — ready before the click so sharing works on phones
-let SNAP={sig:'',blob:null,busy:false};const LOGO=new Image();LOGO.src='logo.png';
+let SNAP={sig:'',blob:null,busy:false},LASTAL=[];const LOGO=new Image();LOGO.src='logo.png';
 function snapName(){return `VCC Daily Snapshot ${fd(TODAY)}.png`}
-async function snapBlob(){const d=snapData(),sig=JSON.stringify(d.sec)+TODAY+E1.length;if(SNAP.sig===sig&&SNAP.blob)return SNAP.blob;
+// extra dashboard parts that can be added under the snapshot in the picture
+const REPX=[['e1k','E1 — key figures'],['e1t','E1 — by discipline'],['e2k','E2 — key figures'],['e2t','E2 — by discipline'],['al','Critical alerts'],['po','PO follow-up'],['dp','Discipline performance'],['o1','Official E1 summary sheet'],['o2','Official E2 SUMMARY sheet']];
+let REPSEL=(()=>{try{return JSON.parse(localStorage.getItem('vcc-repx')||'[]')}catch(e){return []}})();
+function repBlocks(sel){const B=[],R1=e1Rows(),T1=sumRows(R1),R2=e2Rows(),T2=sumRows(R2),k=calc(),sc=SCOPED(myRole())&&!isDC();
+ const tb=(r,T,cols)=>({head:['Discipline','Total','Submitted','A/B','UR',cols==='e2'?'C/D':'C','Remaining','Submitted %'],rows:r.map(x=>[gName(x.g),x.tot,x.sub,x.ab,x.ur,x.C,x.rem,pct(x.sub,x.tot)]).concat([['Total',T.tot,T.sub,T.ab,T.ur,T.C,T.rem,pct(T.sub,T.tot)]])});
+ if(sel.includes('e1k'))B.push({type:'kpi',title:'Shop drawings — E1',items:[['Total required',T1.tot,'Building','#8a7c7a'],['Submitted',T1.sub,pct(T1.sub,T1.tot)+' of total','#702020'],['Approved (A/B)',T1.ab,pct(T1.ab,T1.sub)+' of submitted','#1b7f4b'],['Under review',T1.ur,pct(T1.ur,T1.sub)+' of submitted','#3d6fb6'],['Rejected (C)',T1.C,pct(T1.C,T1.sub)+' of submitted','#b3261e'],['Remaining',T1.rem,pct(T1.rem,T1.tot)+' of total','#8a7c7a']]});
+ if(sel.includes('e1t'))B.push({type:'table',title:'Shop drawings — E1 by discipline',...tb(R1,T1,'e1')});
+ if(sel.includes('e2k'))B.push({type:'kpi',title:'Material submittals — E2 (unique items)',items:[['Total',T2.tot,'items','#8a7c7a'],['Submitted',T2.sub,pct(T2.sub,T2.tot)+' of total','#702020'],['Approved (A/B)',T2.ab,pct(T2.ab,T2.sub)+' of submitted','#1b7f4b'],['Under review',T2.ur,pct(T2.ur,T2.sub)+' of submitted','#3d6fb6'],['C / D',T2.C,pct(T2.C,T2.sub)+' of submitted','#b3261e'],['Not submitted',T2.rem,pct(T2.rem,T2.tot)+' of total','#8a7c7a']]});
+ if(sel.includes('e2t'))B.push({type:'table',title:'Material submittals — E2 by discipline',...tb(R2,T2,'e2')});
+ if(sel.includes('al'))B.push({type:'list',title:'Critical alerts',items:LASTAL.slice(0,12).map(a=>[nf(a[0]),a[1]+(a[2]?' — '+a[2]:''),a[4]])});
+ if(sel.includes('po')){const nx=k.noPO.filter(x=>x.pop).sort((a,b)=>a.pop.localeCompare(b.pop)).slice(0,5),O=OFFD('e2');
+  B.push({type:'kpi',title:'PO follow-up',items:[['No PO number',k.noPO.length,'approved materials','#b3261e'],['Has PO number',k.appr.length-k.noPO.length,'approved materials','#1b7f4b']].concat(O&&O.po&&O.po.TOTAL&&!sc?[['PO issued (workbook)',O.po.TOTAL[1]+' / '+O.po.TOTAL[0],'as of '+fd(O.asOf),'#702020']]:[])});
+  if(nx.length)B.push({type:'table',title:'Next planned POs',head:['Planned PO','Material','Discipline','Vendor'],rows:nx.map(x=>[fd(x.pop),x.t,gName(x.g),x.v||'—'])})}
+ if(sel.includes('dp')){const rows=VD().map(g=>{const a=E1.filter(x=>x.g===g),ca=count(a,e1s),b=items().filter(x=>(x.idg||x.g)===g&&x.w!=='Staircase'),cb=count(b,iSt),tk=COL.tasks.filter(x=>x.g===g&&x.st<5),lt=tk.filter(x=>x.due&&x.due<TODAY).length;
+   return [gName(g),first(pName(ownerOf(g)))||'—',(a.length-(ca.NS||0))+' / '+a.length,(b.length-(cb.NS||0))+' / '+b.length,(ca.C||0)+(ca.D||0)+(cb.CD||0),(ca.UR||0)+(cb.UR||0),tk.length,lt]});
+  B.push({type:'table',title:'Discipline performance',head:['Discipline','Owner','E1 submitted','E2 submitted','Open C/D','With consultant','Open tasks','Overdue tasks'],rows})}
+ const O1=OFFD('e1'),O2=OFFD('e2');
+ if(sel.includes('o1')&&O1&&O1.b&&!sc){const o=O1.b;B.push({type:'table',title:'Official E1 summary — Civil Defense Building ('+fd(O1.asOf)+')',head:['Discipline','Overall','Planned','Actual','A','B','C','UR','%'],rows:[...DISC,'Total'].filter(g=>o[g]).map(g=>[g==='Total'?'Total':gName(g),...o[g],pct(o[g][2],o[g][0])])});
+  if(O1.ov)B.push({type:'table',title:'Official E1 summary — overall project',head:['Package','Overall','Planned','Actual','A','B','C','UR','%'],rows:Object.keys(O1.ov).map(g=>[g,...O1.ov[g],pct(O1.ov[g][2],O1.ov[g][0])])})}
+ if(sel.includes('o2')&&O2&&O2.rows&&!sc){const R=O2.rows,ks=[['Civil','Civil'],['Architectural','Architectural'],['Mechanical','Mechanical'],['Electrical','Electrical'],['ICT','ICT'],['Elevators','Elevators'],['Building','Subtotal building'],['Staircase','Subtotal staircase'],['TOTAL','Total']];
+  B.push({type:'table',title:'Official E2 SUMMARY ('+fd(O2.asOf)+')',head:['Discipline','Total','Long','Short','Planned','Submitted','UR','A/B','C/D','Not sub.','%'],rows:ks.filter(x=>R[x[0]]).map(x=>[x[1],...R[x[0]],pct(R[x[0]][4],R[x[0]][0])])})}
+ return B}
+function snapSig(sel){return JSON.stringify(snapData().sec)+TODAY+E1.length+'|'+sel.join(',')+'|'+(sel.length?JSON.stringify(repBlocks(sel)):'')}
+async function snapBlob(sel){sel=sel||[];const d=snapData(),sig=snapSig(sel);if(SNAP.sig===sig&&SNAP.blob)return SNAP.blob;
  if(!LOGO.complete)await new Promise(r=>{LOGO.onload=LOGO.onerror=r;setTimeout(r,1500)});
  const S=2,W=1600,PAD=40,GAP=18,COLW=(W-PAD*2-GAP*4)/5,F='"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif',C={A:'#1b7f4b',UR:'#3d6fb6',D:'#b3261e',SUB:'#702020'};
  const cv=document.createElement('canvas'),x=cv.getContext('2d');
- const wrap=(s,w,font)=>{x.font=font;const out=[];let line='';String(s).split(' ').forEach(wd=>{const tst=line?line+' '+wd:wd;if(x.measureText(tst).width>w&&line){out.push(line);line=wd}else line=tst});if(line)out.push(line);return out};
+ const wrap=(s,w,font)=>{x.font=font;const out=[];let line='';String(s).split(' ').forEach(wd=>{const tst=line?line+' '+wd:wd;if(x.measureText(tst).width>w&&line){out.push(line);line=wd}else line=tst});if(line)out.push(line);return out.length?out:['']};
  const LF='500 22px '+F,LH=30,TOP=190;
  const cols=d.sec.map(([h,c,it])=>{const r=it.filter(v=>v[0]>0);return {h,c,rows:r.map(v=>({n:nf(v[0]),l:wrap(v[1],COLW-110,LF)}))}});
- const colH=cols.map(c=>66+(c.rows.length?c.rows.reduce((a,r)=>a+r.l.length*LH+14,0):40)+20),H=TOP+Math.max(...colH)+120;
- cv.width=W*S;cv.height=H*S;x.scale(S,S);
+ const colMax=Math.max(...cols.map(c=>66+(c.rows.length?c.rows.reduce((a,r)=>a+r.l.length*LH+14,0):40)+20));
+ // layout of the added parts
+ const BL=repBlocks(sel).map(b=>{if(b.type==='kpi'){b.h=64+150;return b}
+  if(b.type==='list'){b.lines=b.items.map(it=>wrap(it[1],W-PAD*2-130,LF));b.h=64+b.lines.reduce((a,l)=>a+l.length*LH+18,0)+20;return b}
+  const n=b.head.length,iw=W-PAD*2-40;b.num=b.head.map((h,ci)=>ci>0&&b.rows.every(r=>/^[\d.,/ %—-]*$/.test(String(r[ci]))));x.font='600 20px '+F;const want=b.head.map((h,ci)=>Math.max(x.measureText(h).width,...b.rows.map(r=>{x.font=(ci?'700 21px ':'500 21px ')+F;return x.measureText(String(r[ci])).width}))+28);
+  let sum=want.reduce((a,v)=>a+v,0);b.cw=want.map(v=>v/sum*iw);if(sum<iw){const extra=iw-sum;b.cw=want.slice();b.cw[0]+=extra}
+  b.cells=b.rows.map(r=>r.map((v,ci)=>wrap(v,b.cw[ci]-24,(ci?'700 21px ':'500 21px ')+F)));b.rh=b.cells.map(r=>Math.max(...r.map(c=>c.length))*28+16);b.h=64+44+b.rh.reduce((a,v)=>a+v,0)+24;return b});
+ const extraH=BL.reduce((a,b)=>a+b.h+24,0);
+ const H=TOP+colMax+(BL.length?40+extraH:0)+120;
+ cv.width=W*S;cv.height=H*S;x.scale(S,S);x.textBaseline='alphabetic';
  x.fillStyle='#f6f3f0';x.fillRect(0,0,W,H);
  x.fillStyle='#702020';x.fillRect(0,0,W,140);x.fillStyle='#F89808';x.fillRect(0,140,W,8);
  if(LOGO.naturalWidth){x.fillStyle='#fff';x.beginPath();x.roundRect(PAD,26,88,88,14);x.fill();const r=Math.min(72/LOGO.naturalWidth,72/LOGO.naturalHeight);x.drawImage(LOGO,PAD+44-LOGO.naturalWidth*r/2,70-LOGO.naturalHeight*r/2,LOGO.naturalWidth*r,LOGO.naturalHeight*r)}
- x.fillStyle='#fff';x.font='700 40px '+F;x.textBaseline='alphabetic';x.fillText('Daily management snapshot',PAD+112,72);
+ x.fillStyle='#fff';x.font='700 40px '+F;x.fillText('Daily management snapshot',PAD+112,72);
  x.font='500 24px '+F;x.fillStyle='#f3d9cf';x.fillText('Civil Defense Building · 811024 · Technical Office',PAD+112,108);
  x.textAlign='right';x.fillStyle='#fff';x.font='700 40px '+F;x.fillText(fd(TODAY),W-PAD,72);x.font='500 22px '+F;x.fillStyle='#f3d9cf';x.fillText(new Date(TODAY).toLocaleDateString('en-GB',{weekday:'long'}),W-PAD,108);x.textAlign='left';
- cols.forEach((c,i)=>{const cx=PAD+i*(COLW+GAP),cy=TOP;x.fillStyle='#fff';x.beginPath();x.roundRect(cx,cy,COLW,Math.max(...colH),16);x.fill();x.fillStyle=C[c.c]||'#702020';x.fillRect(cx,cy,COLW,6);
+ cols.forEach((c,i)=>{const cx=PAD+i*(COLW+GAP),cy=TOP;x.fillStyle='#fff';x.beginPath();x.roundRect(cx,cy,COLW,colMax,16);x.fill();x.fillStyle=C[c.c]||'#702020';x.fillRect(cx,cy,COLW,6);
   x.font='700 25px '+F;x.fillStyle=C[c.c]||'#702020';x.fillText(c.h,cx+20,cy+46);let y=cy+86;
   if(!c.rows.length){x.font='500 22px '+F;x.fillStyle='#8a7c7a';x.fillText('None',cx+20,y);return}
   c.rows.forEach((r,j)=>{x.font=LF;x.fillStyle='#2a1f1f';r.l.forEach((ln,k)=>x.fillText(ln,cx+20,y+k*LH));x.font='800 28px '+F;x.textAlign='right';x.fillText(r.n,cx+COLW-20,y+2);x.textAlign='left';y+=r.l.length*LH+14;
    if(j<c.rows.length-1){x.fillStyle='#efe5e0';x.fillRect(cx+20,y-24,COLW-40,1.5)}})});
- const fy=TOP+Math.max(...colH)+56;x.font='600 24px '+F;x.fillStyle='#2a1f1f';x.fillText(`Shop drawings submitted: ${nf(d.k.sub1)} of ${nf(E1.length)} (${pct(d.k.sub1,E1.length)})`,PAD,fy);
+ let y=TOP+colMax+40;
+ BL.forEach(b=>{x.fillStyle='#fff';x.beginPath();x.roundRect(PAD,y,W-PAD*2,b.h,16);x.fill();x.fillStyle='#702020';x.fillRect(PAD,y,6,b.h);
+  x.font='700 26px '+F;x.fillStyle='#702020';x.fillText(b.title,PAD+24,y+44);let yy=y+64;
+  if(b.type==='kpi'){const n=b.items.length,gw=(W-PAD*2-48-(n-1)*14)/n;b.items.forEach((it,i)=>{const kx=PAD+24+i*(gw+14);x.fillStyle='#f8ece6';x.beginPath();x.roundRect(kx,yy+6,gw,128,12);x.fill();x.fillStyle=it[3];x.fillRect(kx+16,yy+28,12,12);
+    x.font='600 19px '+F;x.fillStyle='#6e6160';x.fillText(it[0],kx+36,yy+40);x.font='800 42px '+F;x.fillStyle='#2a1f1f';x.fillText(typeof it[1]==='number'?nf(it[1]):it[1],kx+16,yy+92);x.font='500 18px '+F;x.fillStyle='#6e6160';x.fillText(it[2],kx+16,yy+120)})}
+  else if(b.type==='list'){b.items.forEach((it,i)=>{const l=b.lines[i];x.fillStyle=it[2]?'#fbe3e1':'#f8ece6';x.beginPath();x.roundRect(PAD+24,yy+2,82,38,9);x.fill();x.font='800 23px '+F;x.fillStyle=it[2]?'#b3261e':'#2a1f1f';x.textAlign='center';x.fillText(it[0],PAD+65,yy+29);x.textAlign='left';
+    x.font=LF;x.fillStyle='#2a1f1f';l.forEach((ln,k)=>x.fillText(ln,PAD+124,yy+28+k*LH));yy+=l.length*LH+18})}
+  else{let cx=PAD+20;x.fillStyle='#702020';x.beginPath();x.roundRect(PAD+20,yy,W-PAD*2-40,44,8);x.fill();x.font='600 20px '+F;x.fillStyle='#fff';b.head.forEach((h,ci)=>{const R=b.num[ci];x.textAlign=R?'right':'left';x.fillText(h,R?cx+b.cw[ci]-12:cx+12,yy+29);cx+=b.cw[ci]});x.textAlign='left';yy+=44;
+   b.cells.forEach((r,ri)=>{const last=ri===b.cells.length-1&&/^(total|subtotal)/i.test(String(b.rows[ri][0]));if(last||ri%2){x.fillStyle=last?'#f3e1d9':'#faf5f2';x.fillRect(PAD+20,yy,W-PAD*2-40,b.rh[ri])}let cx2=PAD+20;
+    r.forEach((c,ci)=>{const R=b.num[ci];x.font=(R||last?'700 21px ':'500 21px ')+F;x.fillStyle='#2a1f1f';x.textAlign=R?'right':'left';c.forEach((ln,k)=>x.fillText(ln,R?cx2+b.cw[ci]-12:cx2+12,yy+30+k*28));cx2+=b.cw[ci]});x.textAlign='left';yy+=b.rh[ri]})}
+  y+=b.h+24});
+ const fy=H-64;x.font='600 24px '+F;x.fillStyle='#2a1f1f';x.fillText(`Shop drawings submitted: ${nf(d.k.sub1)} of ${nf(E1.length)} (${pct(d.k.sub1,E1.length)})`,PAD,fy);
  x.textAlign='right';x.font='500 20px '+F;x.fillStyle='#8a7c7a';x.fillText('Vision Construction · Technical Office Control Center · '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),W-PAD,fy);x.textAlign='left';
  const blob=await new Promise(r=>cv.toBlob(r,'image/png'));SNAP={sig,blob,busy:false};return blob}
-function prepSnap(){if(SNAP.busy||!$('#shareSnap'))return;SNAP.busy=true;snapBlob().catch(()=>{}).finally(()=>{SNAP.busy=false})}
-async function saveSnap(){try{const b=await snapBlob(),d=await window.claude?.use('downloads');if(d)await d.save({filename:snapName(),data:b});$('#copyMsg').textContent='Saved ✓'}catch(e){$('#copyMsg').textContent='Could not make the image.'}}
-async function shareSnap(){const msg=$('#copyMsg');
- const go=b=>{const f=new File([b],snapName(),{type:'image/png'});if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:'Daily management snapshot '+fd(TODAY)}).then(()=>{msg.textContent='Shared ✓'}).catch(e=>{if(e&&e.name!=='AbortError'){msg.textContent='Sharing did not open here — the image was saved instead.';saveSnap()}})}else{msg.textContent='This browser cannot share pictures directly — the image was saved, send it from your files.';saveSnap()}};
- if(SNAP.blob&&SNAP.sig===JSON.stringify(snapData().sec)+TODAY+E1.length){go(SNAP.blob);return}
- msg.textContent='Preparing the image…';try{go(await snapBlob())}catch(e){msg.textContent='Could not make the image.'}}
+function prepSnap(){if(SNAP.busy||!$('#shareSnap'))return;SNAP.busy=true;snapBlob(REPSEL).catch(()=>{}).finally(()=>{SNAP.busy=false})}
+// the share / save buttons first ask which dashboard parts to add to the picture
+function repDlg(mode){const avail=REPX.filter(([k])=>!(['o1','o2'].includes(k)&&(SCOPED(myRole())&&!isDC()||!OFFD(k==='o1'?'e1':'e2'))));
+ $('#dlgBody').innerHTML=`<h3 style="margin-top:0">${mode==='share'?'Share the report':'Save the report'}</h3><p class="cnt" style="margin:0 0 10px">The daily snapshot is always in the picture. Tick anything from the dashboard you want to add under it.</p>
+ <form id="repf" data-mode="${mode}"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px">${avail.map(([k,l])=>`<label style="display:flex;gap:8px;align-items:center;font-size:14px;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:var(--card)"><input type="checkbox" name="x" value="${k}" ${REPSEL.includes(k)?'checked':''} style="width:18px;height:18px;flex:none">${esc(l)}</label>`).join('')}</div>
+ <div class="act" style="margin-top:12px"><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-repall="1">Select all</button><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-repnone="1">Snapshot only</button></div>
+ <div class="act" style="margin-top:14px;gap:10px"><button type="submit" class="btn r" name="go" value="share">⤴ Share</button><button type="submit" class="btn" name="go" value="save">⬇ Save image</button><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink);height:44px" data-dlgclose="1">Cancel</button></div><p class="cnt" id="repmsg" aria-live="polite"></p></form>`;
+ const dd=$('#dlg');if(!dd.open){try{dd.showModal()}catch(e){dd.setAttribute('open','')}}setTimeout(()=>repPrep(),50)}
+function repSel(){return [...document.querySelectorAll('#repf [name=x]:checked')].map(i=>i.value)}
+function repPrep(){const sel=repSel();REPSEL=sel;try{localStorage.setItem('vcc-repx',JSON.stringify(sel))}catch(e){}if(SNAP.busy)return;SNAP.busy=true;snapBlob(sel).catch(()=>{}).finally(()=>{SNAP.busy=false})}
+async function saveSnap(sel,msgEl){const msg=msgEl||$('#copyMsg');try{const b=await snapBlob(sel||REPSEL),d=await window.claude?.use('downloads');if(d)await d.save({filename:snapName(),data:b});if(msg)msg.textContent='Saved ✓'}catch(e){if(msg)msg.textContent='Could not make the image.'}}
+async function shareSnap(sel,msgEl){sel=sel||REPSEL;const msg=msgEl||$('#copyMsg'),say=s=>{if(msg)msg.textContent=s};
+ const go=b=>{const f=new File([b],snapName(),{type:'image/png'});if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:'Daily management snapshot '+fd(TODAY)}).then(()=>{say('Shared ✓')}).catch(e=>{if(e&&e.name!=='AbortError'){say('Sharing did not open here — the image was saved instead.');saveSnap(sel,msg)}})}else{say('This browser cannot share pictures directly — the image was saved, send it from your files.');saveSnap(sel,msg)}};
+ if(SNAP.blob&&SNAP.sig===snapSig(sel)){go(SNAP.blob);return}
+ say('Preparing the image…');try{go(await snapBlob(sel))}catch(e){say('Could not make the image.')}}
+
+// official summary sheets: E1 "Shop Drawings Status", E2 "E2 SUMMARY" — copied as they are at each upload
+function parseSum(wb,kind,file){const S=v=>v==null?'':String(v).trim(),N=v=>+v||0,D=v=>v instanceof Date?dstr(v):null;
+ const rows=n=>XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:null});
+ if(kind==='e1'){if(!wb.Sheets['Shop Drawings Status'])return null;const R=rows('Shop Drawings Status');let asOf=null;R.slice(0,4).forEach(r=>(r||[]).forEach(c=>{if(c instanceof Date)asOf=D(c)}));
+  const blk=re=>{const i=R.findIndex(r=>r&&re.test(S(r[0])));if(i<0)return null;const o={};for(let j=i+1;j<R.length&&j<i+16;j++){const r=R[j];if(!r)continue;const a=S(r[0]);if(!a||/^(Shop Drawings|Package)$/i.test(a))continue;if(/^Overall/i.test(a))break;o[a]=[1,2,3,4,5,6,7].map(x=>N(r[x]));if(a==='Total')break}return o};
+  return {asOf:asOf||TODAY,b:blk(/^CIVIL DEFEN/i),st:blk(/^STAIRCASE/i),ex:blk(/^External/i),ov:blk(/^OVERALL PROJECT/i),file:String(file||'').slice(0,80)}}
+ const nm=wb.Sheets['E2 SUMMARY']?'E2 SUMMARY':wb.Sheets['Summary']?'Summary':null;if(!nm)return null;
+ const R=rows(nm),rw={},po={};let ll=null,sl=null,sec='',llD={},slD={};
+ R.forEach(r=>{if(!r)return;const a=S(r[0]),b=S(r[1]),v=j=>j.map(x=>N(r[x])),C9=[2,3,4,5,6,7,8,9,10];
+  if(/^LONG LEAD/i.test(a)){sec='LL';return}if(/^SHORT LEAD/i.test(a)){sec='SL';return}if(/^PO SUMMARY/i.test(a)){sec='PO';return}
+  if(sec===''){if(a==='Building'&&b)rw[b]=v(C9);else if(/^Staircase/i.test(a)&&b)rw['Staircase '+b]=v(C9);else if(/^Subtotal/i.test(a)&&/Build/i.test(a))rw.Building=v(C9);else if(/^Subtotal/i.test(a)&&/Stair/i.test(a))rw.Staircase=v(C9);else if(a==='TOTAL')rw.TOTAL=v(C9)}
+  else if(sec==='PO'){const x=v([2,6,7]);if(a==='Building'&&b)po[b]=x;else if(/^Subtotal/i.test(a)&&/Stair/i.test(a))po.Staircase=x;else if(a==='TOTAL')po.TOTAL=x}
+  else if(a&&a!=='Discipline'&&!/^%/.test(a)){const x=v([1,2,3,4,5,6,7]);if(a==='TOTAL'){if(sec==='LL')ll=x;else sl=x}else(sec==='LL'?llD:slD)[a]=x}});
+ return {asOf:TODAY,rows:rw,ll,sl,llD,slD,po,file:String(file||'').slice(0,80)}}
+const OFFD=k=>COL.settings.find(s=>s.id==='sum_'+k);
+// the official figures are used while nobody has edited that log in the app since it was uploaded (and never for a filtered view)
+const offOk=k=>{const s=OFFD(k);if(!s||!(s.ts>=(TSMAX[k]||0)))return false;if(SCOPED(myRole())&&!isDC())return false;return k==='e1'?!!s.b:!!s.rows};
+let TSMAX={e1:0,e2:0};
+const iSt=x=>x.is||(isApp(x.st)?'AB':(x.st==='C'||x.st==='D')?'CD':x.st==='UR'?'UR':'NS');
+const items=()=>E2.some(x=>x.u!==undefined)?E2.filter(x=>x.u===1):E2;
+const iLead=x=>x.il||x.lead||'';
+function e1Rows(){if(offOk('e1'))return DISC.map(g=>{const r=OFFD('e1').b[g]||[0,0,0,0,0,0,0];return {g,tot:r[0],sub:r[2],ab:r[3]+r[4],ur:r[6],C:r[5],D:0,rem:r[0]-r[2]}});
+ return VD().map(g=>{const a=E1.filter(x=>x.g===g),c=count(a,e1s);const ab=(c.A||0)+(c.B||0),ur=(c.UR||0)+(c.S||0),C=c.C||0,D=c.D||0,sub=ab+ur+C+D;return {g,tot:a.length,sub,ab,ur,C,D,rem:a.length-sub}}).filter(r=>r.tot)}
+function e2Rows(){if(offOk('e2')){const R=OFFD('e2').rows;return DISC.concat(['Elevators','Staircase']).map(g=>{const r=R[g];return r&&r[0]?{g,tot:r[0],sub:r[4],ab:r[6],ur:r[5],C:r[7],D:0,rem:r[8]}:null}).filter(Boolean)}
+ const IT=items(),grp=x=>x.w==='Staircase'?'Staircase':(x.idg||x.g);
+ return DISC.concat(['Elevators','Staircase','Utilities']).filter(g=>g==='Staircase'||g==='Elevators'||g==='Utilities'||inScope(g)).map(g=>{const a=IT.filter(x=>grp(x)===g&&(g!=='Staircase'||inScope(x.idg||x.g))),c=count(a,iSt);const sub=a.length-(c.NS||0);return {g,tot:a.length,sub,ab:c.AB||0,ur:c.UR||0,C:c.CD||0,D:0,rem:c.NS||0}}).filter(r=>r.tot)}
+function offCard(){if(SCOPED(myRole())&&!isDC())return '';const e1=OFFD('e1'),e2=OFFD('e2');if(!e1&&!e2)return '';let h='';
+ const th=a=>'<tr>'+a.map(x=>`<th>${x}</th>`).join('')+'</tr>';
+ const td=(a,c)=>`<tr class="${c||''}">`+a.map((x,i)=>`<td class="${i?'n':''}">${typeof x==='number'?nf(x):esc(x)}</td>`).join('')+'</tr>';
+ const lab=k=>({Civil:'Civil',CIVIL:'Civil',UTILITIES:'Utilities',ELECTRICAL:'Electrical',LANDSCAPE:'Landscape',MEP:'MEP',Total:'Total',TOTAL:'Total'}[k]||gName(k));
+ if(e1&&e1.b){const H=['Discipline','Overall','Planned','Actual','A','B','C','UR','%'];
+  const sec=(title,o,keys)=>o?`<p class="cnt" style="font-weight:600;color:var(--ink);margin-top:12px">${title}</p><div class="scroll"><table class="t mg" style="min-width:640px"><thead>${th(H)}</thead><tbody>${(keys||Object.keys(o)).filter(k=>o[k]).map(k=>td([lab(k),...o[k],pct(o[k][2],o[k][0])],k==='Total'?'tot':'')).join('')}</tbody></table></div>`:'';
+  h+=`<div class="card"><h3>E1 — Shop Drawings Status <span class="pill n">${fd(e1.asOf)}</span></h3>${sec('Civil Defense Building',e1.b,[...DISC,'Total'])}${sec('Staircase (T11)',e1.st,[...DISC,'Total'])}${sec('External works',e1.ex)}${e1.ov?sec('Overall project — building + staircase + external',e1.ov):''}</div>`}
+ if(e2&&e2.rows){const H=['Discipline','Total','Long lead','Short lead','Planned','Submitted','UR','A/B','C/D','Not submitted','%'];const R=e2.rows;
+  const keys=[['Civil','Civil'],['Architectural','Architectural'],['Mechanical','Mechanical'],['Electrical','Electrical'],['ICT','ICT'],['Elevators','Elevators'],['Building','Subtotal — building'],['Staircase Civil','Staircase — Civil'],['Staircase Architectural','Staircase — Architectural'],['Staircase Mechanical','Staircase — Mechanical'],['Staircase Electrical','Staircase — Electrical'],['Staircase','Subtotal — staircase'],['TOTAL','Total']];
+  h+=`<div class="card" style="margin-top:14px"><h3>E2 SUMMARY <span class="pill n">${fd(e2.asOf)}</span></h3><div class="scroll"><table class="t mg" style="min-width:760px"><thead>${th(H)}</thead><tbody>${keys.filter(k=>R[k[0]]&&(R[k[0]][0]||/^(TOTAL|Building|Staircase)$/.test(k[0]))).map(k=>td([k[1],...R[k[0]],pct(R[k[0]][4],R[k[0]][0])],/^(TOTAL|Building|Staircase)$/.test(k[0])?'tot':'')).join('')}</tbody></table></div>
+  <div class="kp" style="margin-top:12px">${e2.ll?`<div><b class="n">${nf(e2.ll[2])} / ${nf(e2.ll[0])}</b><span>Long lead submitted</span></div>`:''}${e2.sl?`<div><b class="n">${nf(e2.sl[2])} / ${nf(e2.sl[0])}</b><span>Short lead submitted</span></div>`:''}${e2.po&&e2.po.TOTAL?`<div class="hot"><b class="n">${nf(e2.po.TOTAL[1])} / ${nf(e2.po.TOTAL[0])}</b><span>PO issued</span></div>`:''}</div></div>`}
+ const st=['e1','e2'].filter(k=>OFFD(k)&&!offOk(k));
+ return `<section class="sec"><h2>Official workbook summary</h2><p class="lead">Copied as-is from the summary sheets of the E1 and E2 workbooks at the last upload. The cards and totals below follow it.</p>${st.length?`<div class="msg">${st.map(k=>k.toUpperCase()).join(' and ')} ${st.length>1?'have':'has'} been edited in the app since the last upload, so the cards below are counted from the live log; this summary shows the uploaded figures. Upload the log again in <a href="#sync" style="color:var(--pri);font-weight:600">Sources &amp; sync</a> to refresh it.</div>`:''}${h}</section>`}
 
 function vDash(){
- const k=calc(),R1=rowsBy(E1,VG(),e1s),T1=sumRows(R1),R2=rowsBy(E2,VG(),x=>x.st),T2=sumRows(R2);
+ const k=calc(),R1=e1Rows(),T1=sumRows(R1),R2=e2Rows(),T2=sumRows(R2),IT=items(),OE2=OFFD('e2');
+ const llsl=offOk('e2')&&OE2.rows.TOTAL?'Long lead '+nf(OE2.rows.TOTAL[1])+' · Short lead '+nf(OE2.rows.TOTAL[2]):'Long lead '+nf(IT.filter(x=>iLead(x)==='long').length)+' · Short lead '+nf(IT.filter(x=>iLead(x)==='short').length);
  const R=runAcx(),LI=lateItems();
  const al=[
   [R.diff.length,'Aconex differences (log ≠ Aconex)',R.date?'Aconex export of '+fd(R.date):'','#sync',1],
@@ -564,28 +658,23 @@ function vDash(){
   [k.missU.length,'Team members without today\'s update',k.missU.map(p=>first(p.n)).join(', '),'#updates',0],
   [k.ll.length,'Long-lead materials not yet submitted','','#e2',0],[k.due.length,'Drawings due within 14 days, not submitted','','#e1',0],
   [(k.c1.UR||0)+(k.c2.UR||0),'Waiting for consultant response','E1 '+(k.c1.UR||0)+' · E2 '+(k.c2.UR||0),'',0]].filter(a=>a[0]>0).sort((a,b)=>b[4]-a[4]);
- const nextPO=k.noPO.filter(x=>x.pop).sort((a,b)=>a.pop.localeCompare(b.pop)).slice(0,5);
- const ur=E1.filter(x=>e1s(x)==='UR').map(x=>days(e1last(x)[1],TODAY)).filter(d=>d!==null);
- const B=[[0,7],[8,14],[15,30],[31,99999]].map(([a,b])=>ur.filter(d=>d>=a&&d<=b).length),bm=Math.max(1,...B);
+ LASTAL=al;const nextPO=k.noPO.filter(x=>x.pop).sort((a,b)=>a.pop.localeCompare(b.pop)).slice(0,5);
  return `${SCOPED(myRole())&&!isDC()?(myDisc()?`<div class="msg">You see your disciplines only: ${esc(myDisc().map(gName).join(', '))}.</div>`:'<div class="msg">No disciplines are set for you yet — ask the manager to set them in Settings.</div>'):''}${liveBanner()}<div class="hero"><div><h1>Technical Office overview</h1><p>Civil Defense Building · <span class="n">E1 ${fd(ROWD.e1)} · E2 ${fd(ROWD.e2)}</span> · ${esc(SRC)} · Planned dates: ${planSrc()==='xer'?'P6 XER ('+fd(XER.dataDate)+')':'logs'}</p></div><p class="note">Codes are the consultant's replies as recorded by Document Control in the E1/E2 logs.</p></div>
  ${noPeople()}
+ ${offCard()}
  <section class="sec">${snapCard()}</section>
- <section class="sec"><h2>Shop drawings — E1</h2><p class="lead">Submitted = A/B + C + UR + D. Remaining = Total − Submitted. Status is taken from the latest revision of each drawing.</p>
- <div class="grid k6">${kpi('e1t','Total required',nf(T1.tot),'all packages','NS')}${kpi('e1s','Submitted',nf(T1.sub),pct(T1.sub,T1.tot)+' of total','SUB')}${kpi('e1a','Approved (A/B)',nf(T1.ab),pct(T1.ab,T1.sub)+' of submitted','A')}${kpi('e1u','Under review',nf(T1.ur),pct(T1.ur,T1.sub)+' of submitted','UR')}${kpi('e1c','Revise / rejected (C/D)',nf(T1.C+T1.D),pct(T1.C+T1.D,T1.sub)+' of submitted','C')}${kpi('e1r','Remaining',nf(T1.rem),pct(T1.rem,T1.tot)+' of total','NS')}</div>
- <div class="grid two" style="margin-top:14px">${statusCard('Status mix',[['A',T1.ab,'Approved (A/B)'],['UR',T1.ur,'Under review'],['C',T1.C,'Revise & resubmit (C)'],['D',T1.D,'Rejected (D)'],['NS',T1.rem,'Remaining']],T1.tot)}${discCard('Progress by discipline',R1,[['A','Approved'],['UR','Under review'],['C','C'],['D','D'],['NS','Remaining']])}</div>
- <div class="card" style="margin-top:14px"><h3>Shop drawings — Submitted / Approved / UR / C / D / Remaining</h3>${mgmt(R1,T1)}</div></section>
- <section class="sec"><h2>Material submittals — E2</h2><p class="lead">Long lead ${nf(E2.filter(x=>x.lead==='long').length)} · Short lead ${nf(E2.filter(x=>x.lead==='short').length)}</p>
- <div class="grid k6">${kpi('e2t','Total items',nf(T2.tot),'6 sections','NS')}${kpi('e2s','Submitted',nf(T2.sub),pct(T2.sub,T2.tot)+' of total','SUB')}${kpi('e2a','Approved (A/B)',nf(T2.ab),pct(T2.ab,T2.sub)+' of submitted','A')}${kpi('e2u','Under review',nf(T2.ur),pct(T2.ur,T2.sub)+' of submitted','UR')}${kpi('e2c','C / D',nf(T2.C+T2.D),pct(T2.C+T2.D,T2.sub)+' of submitted','C')}${kpi('e2r','Not submitted',nf(T2.rem),pct(T2.rem,T2.tot)+' of total','NS')}</div>
- <div class="grid two" style="margin-top:14px">${statusCard('Status mix',[['A',T2.ab,'Approved (A/B)'],['UR',T2.ur,'Under review'],['C',T2.C,'Revise & resubmit (C)'],['D',T2.D,'Rejected (D)'],['NS',T2.rem,'Not submitted']],T2.tot)}${discCard('Progress by discipline',R2,[['A','Approved'],['UR','Under review'],['C','C'],['D','D'],['NS','Not submitted']])}</div></section>
+ <section class="sec"><h2>Shop drawings — E1</h2><p class="lead">Submitted = A/B + C + UR + D. Remaining = Total − Submitted.${offOk('e1')?' Figures from the official summary sheet ('+fd(OFFD('e1').asOf)+').':' Counted from the live log.'}</p>
+ <div class="grid k6">${kpi('e1t','Total required',nf(T1.tot),'Civil Defense Building','NS')}${kpi('e1s','Submitted',nf(T1.sub),pct(T1.sub,T1.tot)+' of total','SUB')}${kpi('e1a','Approved (A/B)',nf(T1.ab),pct(T1.ab,T1.sub)+' of submitted','A')}${kpi('e1u','Under review',nf(T1.ur),pct(T1.ur,T1.sub)+' of submitted','UR')}${kpi('e1c','Rejected (C)',nf(T1.C),pct(T1.C,T1.sub)+' of submitted','C')}${kpi('e1r','Remaining',nf(T1.rem),pct(T1.rem,T1.tot)+' of total','D')}</div>
+ <div class="grid two" style="margin-top:14px">${statusCard('Status mix',[['A',T1.ab,'Approved (A/B)'],['UR',T1.ur,'Under review'],['C',T1.C,'Rejected (C)'],['D',T1.D,'Void (D)'],['NS',T1.rem,'Remaining']],T1.tot)}${discCard('Progress by discipline',R1,[['A','Approved (A/B)'],['UR','Under review'],['C','Rejected (C)'],['D','Void (D)'],['NS','Remaining']])}</div>
+ <div class="card" style="margin-top:14px"><h3>Shop drawings — Submitted / Approved (A/B) / UR / C / Void (D) / Remaining</h3>${mgmt(R1,T1)}</div></section>
+ <section class="sec"><h2>Material submittals — E2</h2><p class="lead">Material items (unique, vendors not double-counted).${offOk('e2')?' Figures from the official E2 SUMMARY ('+fd(OE2.asOf)+').':' Counted from the live log.'}</p>
+ <div class="grid k6">${kpi('e2t','Total',nf(T2.tot),llsl,'NS')}${kpi('e2s','Submitted',nf(T2.sub),pct(T2.sub,T2.tot)+' of total','SUB')}${kpi('e2a','Approved (A/B)',nf(T2.ab),pct(T2.ab,T2.sub)+' of submitted','A')}${kpi('e2u','Under review',nf(T2.ur),pct(T2.ur,T2.sub)+' of submitted','UR')}${kpi('e2c','C / D',nf(T2.C),pct(T2.C,T2.sub)+' of submitted','C')}${kpi('e2r','Not submitted',nf(T2.rem),pct(T2.rem,T2.tot)+' of total','D')}</div>
+ <div class="grid two" style="margin-top:14px">${statusCard('Status mix',[['A',T2.ab,'Approved (A/B)'],['UR',T2.ur,'Under review'],['C',T2.C,'C / D'],['NS',T2.rem,'Not submitted']],T2.tot)}${discCard('Progress by discipline',R2,[['A','Approved (A/B)'],['UR','Under review'],['C','C / D'],['NS','Not submitted']])}</div></section>
  <section class="sec"><h2>Needs attention</h2><p class="lead">Calculated from the log records — no manual figures.</p>
- <div class="grid two"><div class="card"><h3>With the consultant, by age <span class="pill n">${ur.length}</span></h3><div class="db">${['0–7','8–14','15–30','> 30'].map((l,i)=>`<div><div class="h"><b>${l} days</b><span class="n">${B[i]}</span></div><div class="strip"><i style="width:${B[i]/bm*100}%;background:var(--${i>2?'D':i>1?'C':'UR'})"></i></div></div>`).join('')}</div></div>
- <div class="card"><h3>Control</h3><ul class="al">
- ${ACX_ON?` <li class="${R.diff.length?'hi':''}"><b class="n">${R.diff.length}</b><p><a href="#sync">Aconex differences</a><small>${R.date?'Aconex export '+fd(R.date):'No Aconex export uploaded yet'}</small></p></li>`:''}
- <li class="${LI.length?'hi':''}"><b class="n">${LI.length}</b><p><a href="#just">Late against target</a></p></li>
- <li><b class="n">${COL.just.filter(j=>j.st==='submitted').length}</b><p><a href="#just">Justifications waiting for approval</a></p></li>
- ${ACX_ON?` <li><b class="n">${R.onlyA.length+R.nf.length}</b><p><a href="#sync">Numbers that need matching</a><small>on Aconex not in log, or submitted in log not found on Aconex</small></p></li>`:''}</ul></div></div>
- <div class="grid two" style="margin-top:14px"><div class="card"><h3>Critical alerts</h3><ul class="al">${al.map(a=>`<li class="${a[4]?'hi':''}"><b class="n">${nf(a[0])}</b><p>${a[3]?`<a href="${a[3]}">${a[1]}</a>`:a[1]}${a[2]?`<small>${esc(a[2])}</small>`:''}</p></li>`).join('')||'<li><p>None</p></li>'}</ul></div>
- <div class="card"><h3>PO follow-up</h3><div class="kp" style="margin-bottom:12px"><div class="hot"><b class="n">${nf(k.noPO.length)}</b><span>Approved, no PO number</span></div><div><b class="n">${nf(k.appr.length-k.noPO.length)}</b><span>Approved, PO issued</span></div></div>
+ ${ACX_ON?`<div class="card" style="margin-bottom:14px"><h3>Aconex check</h3><ul class="al"><li class="${R.diff.length?'hi':''}"><b class="n">${R.diff.length}</b><p><a href="#sync">Aconex differences (log ≠ Aconex)</a><small>${R.date?'Aconex export '+fd(R.date):'No Aconex export uploaded yet'}</small></p></li><li><b class="n">${R.onlyA.length+R.nf.length}</b><p><a href="#sync">Numbers that need matching</a></p></li></ul></div>`:''}
+ <div class="grid two"><div class="card"><h3>Critical alerts</h3><ul class="al">${al.map(a=>`<li class="${a[4]?'hi':''}"><b class="n">${nf(a[0])}</b><p>${a[3]?`<a href="${a[3]}">${a[1]}</a>`:a[1]}${a[2]?`<small>${esc(a[2])}</small>`:''}</p></li>`).join('')||'<li><p>None</p></li>'}</ul></div>
+ <div class="card"><h3>PO follow-up</h3><div class="kp" style="margin-bottom:12px"><div class="hot"><b class="n">${nf(k.noPO.length)}</b><span>No PO number</span></div><div><b class="n">${nf(k.appr.length-k.noPO.length)}</b><span>Has PO number</span></div></div>
+ ${OE2&&OE2.po&&OE2.po.TOTAL&&!(SCOPED(myRole())&&!isDC())?`<p class="note" style="margin-bottom:10px">Workbook PO summary (${fd(OE2.asOf)}): <b class="n">${nf(OE2.po.TOTAL[1])}</b> issued of <b class="n">${nf(OE2.po.TOTAL[0])}</b> · <b class="n">${nf(OE2.po.TOTAL[2])}</b> not issued</p>`:''}
  <p class="cnt" style="font-weight:600;color:var(--ink)">Next planned POs</p><ul class="al">${nextPO.map(x=>`<li><b class="n" style="font-size:12.5px">${fd(x.pop).slice(0,5)}</b><p>${esc(x.t)}<small>${esc(gName(x.g))}${x.v?' · '+esc(x.v):''}</small></p></li>`).join('')||'<li><p>None</p></li>'}</ul><p class="cnt"><a href="#po" style="color:var(--pri);font-weight:600">All POs →</a></p></div></div></section>
  <section class="sec"><h2>Discipline performance</h2><p class="lead">Owner, back-office support, tasks and today's update.</p><div class="dg">${VD().map(g=>dCard(g,k)).join('')}</div></section>`;
 }
@@ -596,8 +685,8 @@ function mgmt(rows,T){
  return `<div class="scroll"><table class="t mg"><thead><tr>${hd.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>tr(line(r))).join('')}${tr(line({...T,g:'Total'}),'tot')}</tbody></table></div>${E1.filter(x=>!x.no).length?`<p class="cnt">${E1.filter(x=>!x.no).length} drawings have a broken document number in the log (#VALUE!) — see Sources → Log errors.</p>`:''}`;
 }
 function dCard(g,k){
- const a=E1.filter(x=>x.g===g),b=E2.filter(x=>x.g===g),o=ownerOf(g),bo=boOf(g);
- const ca=count(a,e1s),cb=count(b,x=>x.st),sa=a.length-(ca.NS||0),sb=b.length-(cb.NS||0);
+ const a=E1.filter(x=>x.g===g),b=items().filter(x=>(x.idg||x.g)===g&&x.w!=='Staircase'),o=ownerOf(g),bo=boOf(g);
+ const ca=count(a,e1s),cb=count(b,x=>({AB:'A',CD:'C'})[iSt(x)]||iSt(x)),sa=a.length-(ca.NS||0),sb=b.length-(cb.NS||0);
  const tk=COL.tasks.filter(x=>x.g===g&&x.st<5),lt=tk.filter(x=>x.due&&x.due<TODAY);
  const nx=a.filter(x=>e1s(x)==='NS'&&x.ps&&x.ps>=TODAY).map(x=>x.ps).sort()[0];
  const up=o&&k.updToday.has(o);const r=(l,v,c)=>`<div class="row"><span>${l}</span><span class="n ${c||''}">${v}</span></div>`;
@@ -1317,8 +1406,8 @@ M.addEventListener('click',e=>{
  if(b=g('.chip[data-f]')){const k=route();ui[k][b.dataset.f]=b.dataset.v;ui[k].n=40;render();return}
  if(T.id==='more'){ui[route()].n+=60;render();return}
  if(b=g('[data-e1],[data-e2]')){b.dataset.e1!==undefined?detail('e1',+b.dataset.e1):detail('e2',+b.dataset.e2);return}
- if(T.closest('#shareSnap')){shareSnap();return}
- if(T.closest('#dlSnap')){saveSnap();return}
+ if(T.closest('#shareSnap')){repDlg('share');return}
+ if(T.closest('#dlSnap')){repDlg('save');return}
  if(b=g('[data-jtab]')){jTab=b.dataset.jtab;render();return}
  if(b=g('[data-nf]')){nFilter=b.dataset.nf;render();return}
  if(b=g('[data-mention]')){const ta=$('#pf textarea');if(ta){ta.value+=(ta.value&&!/\s$/.test(ta.value)?' ':'')+'@'+b.dataset.mention+' ';ta.focus()}return}
@@ -1367,11 +1456,12 @@ M.addEventListener('submit',e=>{
  if(f.classList.contains('tplf')){if(!isMgr())return;const k=f.dataset.tpl,S=SET(),tp={...(S.tpl||{})};tp[k]={s:(o.s||'').slice(0,200),b:(o.b||'').slice(0,3000)};save('settings',{...S,id:'main',tpl:tp});audit('Email template saved',k,'','');return}
 });
 $('#dlgX').addEventListener('click',()=>{try{$('#dlg').close()}catch(x){$('#dlg').removeAttribute('open')}});
-$('#dlg').addEventListener('change',async e=>{const T=e.target;if(T.id==='rfiaddf'&&T.files.length){const r=COL.rfi.find(x=>x.id===T.dataset.id);if(!r)return;RFIPEND=[];RFIDEL=new Set();rfiAddFiles(T.files,r);if(!RFIPEND.length)return;try{const add=await rfiUpload(r.id);const cur=COL.rfi.find(x=>x.id===r.id)||r;await save('rfi',{...cur,files:(cur.files||[]).concat(add),upd:Date.now()});audit('RFI attachments',r.no,'',add.map(x=>x.name).join(', '));flash('Added '+add.length+' file(s).');setTimeout(()=>rfiDetail(r.id),300)}catch(x){flash('A file could not be uploaded.')}return}
+$('#dlg').addEventListener('change',async e=>{const T=e.target;if(T.closest&&T.closest('#repf')){repPrep();return}if(T.id==='rfiaddf'&&T.files.length){const r=COL.rfi.find(x=>x.id===T.dataset.id);if(!r)return;RFIPEND=[];RFIDEL=new Set();rfiAddFiles(T.files,r);if(!RFIPEND.length)return;try{const add=await rfiUpload(r.id);const cur=COL.rfi.find(x=>x.id===r.id)||r;await save('rfi',{...cur,files:(cur.files||[]).concat(add),upd:Date.now()});audit('RFI attachments',r.no,'',add.map(x=>x.name).join(', '));flash('Added '+add.length+' file(s).');setTimeout(()=>rfiDetail(r.id),300)}catch(x){flash('A file could not be uploaded.')}return}
  const F=e.target.form;if(F&&F.id==='personf'&&e.target.name==='role')personRole(F)});
 $('#dlg').addEventListener('click',e=>{if(e.target.id==='dlg'){try{e.target.close()}catch(x){}return}
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.dlgclose){closeDlg();return}
+ if(b.dataset.repall||b.dataset.repnone){document.querySelectorAll('#repf [name=x]').forEach(c=>c.checked=!!b.dataset.repall);repPrep();return}
  if(b.dataset.rfiopen){const [r,f]=b.dataset.rfiopen.split('|');rfiOpenFile(r,f,false);return}
  if(b.dataset.rfidl){const [r,f]=b.dataset.rfidl.split('|');rfiOpenFile(r,f,true);return}
  if(b.dataset.rfizip){rfiZip(b.dataset.rfizip);return}
@@ -1388,6 +1478,7 @@ $('#dlg').addEventListener('click',e=>{if(e.target.id==='dlg'){try{e.target.clos
 function keepDraft(x){EDIT.draft=x;editForm()}
 $('#dlg').addEventListener('submit',e=>{e.preventDefault();const F=e.target;
   if(F.id==='personf'){savePerson(F);return}
+  if(F.id==='repf'){const sel=repSel(),m=$('#repmsg');REPSEL=sel;if((e.submitter&&e.submitter.value)==='save')saveSnap(sel,m);else shareSnap(sel,m);return}
   if(F.id==='rfiaxf'){const r=COL.rfi.find(x=>x.id===F.dataset.id),o=Object.fromEntries(new FormData(F).entries());if(!r||!o.to||!isMgr()||!rfiClear(r))return;const url=rfiMail(r,o.to,(o.note||'').trim());
    save('rfi',{...r,aconex:{st:'sent',to:o.to,by:myPid()||'',on:TODAY,ts:Date.now(),note:(o.note||'').trim().slice(0,300)},upd:Date.now()});audit('RFI sent for Aconex',r.no,'',pName(o.to));note('rax'+r.id+Date.now(),'rfi',`${r.no} — ${r.subj}: ${pName(o.to)}, please upload it to Aconex`,r.no);location.href=url;setTimeout(()=>rfiDetail(r.id),400);return}
   if(F.id==='rfiupf'){const r=COL.rfi.find(x=>x.id===F.dataset.id),o=Object.fromEntries(new FormData(F).entries());if(!r)return;save('rfi',{...r,aconex:{...(r.aconex||{}),st:'uploaded',ref:(o.ref||'').trim().slice(0,80),upBy:myPid()||'',upOn:TODAY},upd:Date.now()});audit('RFI uploaded to Aconex',r.no,'',(o.ref||'').trim());note('rup'+r.id,'rfi',`${r.no} uploaded to Aconex${o.ref?' · '+o.ref.trim():''} by ${pName(myPid())}`,r.no);setTimeout(()=>rfiDetail(r.id),400);return}
