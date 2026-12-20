@@ -525,7 +525,9 @@ function snapName(){return `VCC Daily Snapshot ${fd(TODAY)}.png`}
 const REPX=[['e1k','E1 — key figures'],['e1t','E1 — by discipline'],['e2k','E2 — key figures'],['e2t','E2 — by discipline'],['al','Critical alerts'],['po','PO follow-up'],['dp','Discipline performance'],['o1','Official E1 summary sheet'],['o2','Official E2 SUMMARY sheet']];
 let REPSEL=(()=>{try{return JSON.parse(localStorage.getItem('vcc-repx')||'[]')}catch(e){return []}})();
 function repBlocks(sel){const B=[],R1=e1Rows(),T1=sumRows(R1),R2=e2Rows(),T2=sumRows(R2),k=calc(),sc=SCOPED(myRole())&&!isDC();
- const tb=(r,T,cols)=>({head:['Discipline','Total','Submitted','A/B','UR',cols==='e2'?'C/D':'C','Remaining','Submitted %'],rows:r.map(x=>[gName(x.g),x.tot,x.sub,x.ab,x.ur,x.C,x.rem,pct(x.sub,x.tot)]).concat([['Total',T.tot,T.sub,T.ab,T.ur,T.C,T.rem,pct(T.sub,T.tot)]])});
+ // the same columns as the management table on the dashboard
+ const tb=(r,T,cols)=>{const e2=cols==='e2',line=x=>[gName(x.g)||'Total',x.tot,x.sub,x.ab,x.ur,x.C].concat(e2?[]:[x.D]).concat([x.rem,pct(x.sub,x.tot),pct(x.rem,x.tot),pct(x.ab,x.sub),pct(x.ur,x.sub),pct(x.C,x.sub),pct(x.C,x.tot)]);
+  return {head:['Discipline','Total','Submitted','A/B','UR',e2?'C/D':'C'].concat(e2?[]:['D']).concat(['Remaining','Submitted %','Remaining %','A/B % of sub.','UR % of sub.',(e2?'C/D':'C')+' % of sub.',(e2?'C/D':'C')+' % of total']),rows:r.map(line).concat([line({...T,g:''})]),fs:19}};
  if(sel.includes('e1k'))B.push({type:'kpi',title:'Shop drawings — E1',items:[['Total required',T1.tot,'Building','#8a7c7a'],['Submitted',T1.sub,pct(T1.sub,T1.tot)+' of total','#702020'],['Approved (A/B)',T1.ab,pct(T1.ab,T1.sub)+' of submitted','#1b7f4b'],['Under review',T1.ur,pct(T1.ur,T1.sub)+' of submitted','#3d6fb6'],['Rejected (C)',T1.C,pct(T1.C,T1.sub)+' of submitted','#b3261e'],['Remaining',T1.rem,pct(T1.rem,T1.tot)+' of total','#8a7c7a']]});
  if(sel.includes('e1t'))B.push({type:'table',title:'Shop drawings — E1 by discipline',...tb(R1,T1,'e1')});
  if(sel.includes('e2k'))B.push({type:'kpi',title:'Material submittals — E2 (unique items)',items:[['Total',T2.tot,'items','#8a7c7a'],['Submitted',T2.sub,pct(T2.sub,T2.tot)+' of total','#702020'],['Approved (A/B)',T2.ab,pct(T2.ab,T2.sub)+' of submitted','#1b7f4b'],['Under review',T2.ur,pct(T2.ur,T2.sub)+' of submitted','#3d6fb6'],['C / D',T2.C,pct(T2.C,T2.sub)+' of submitted','#b3261e'],['Not submitted',T2.rem,pct(T2.rem,T2.tot)+' of total','#8a7c7a']]});
@@ -555,9 +557,9 @@ async function snapBlob(sel){sel=sel||[];const d=snapData(),sig=snapSig(sel);if(
  // layout of the added parts
  const BL=repBlocks(sel).map(b=>{if(b.type==='kpi'){b.h=64+150;return b}
   if(b.type==='list'){b.lines=b.items.map(it=>wrap(it[1],W-PAD*2-130,LF));b.h=64+b.lines.reduce((a,l)=>a+l.length*LH+18,0)+20;return b}
-  const n=b.head.length,iw=W-PAD*2-40;b.num=b.head.map((h,ci)=>ci>0&&b.rows.every(r=>/^[\d.,/ %—-]*$/.test(String(r[ci]))));x.font='600 20px '+F;const want=b.head.map((h,ci)=>Math.max(x.measureText(h).width,...b.rows.map(r=>{x.font=(ci?'700 21px ':'500 21px ')+F;return x.measureText(String(r[ci])).width}))+28);
+  const n=b.head.length,iw=W-PAD*2-40;b.num=b.head.map((h,ci)=>ci>0&&b.rows.every(r=>/^[\d.,/ %—-]*$/.test(String(r[ci]))));x.font='600 20px '+F;const fs=b.fs||21,hf=Math.min(20,fs);b.fz=fs;b.hf=hf;x.font='600 '+hf+'px '+F;const want=b.head.map((h,ci)=>Math.max(Math.min(x.measureText(h).width,ci?150:9999),...b.rows.map(r=>{x.font=(ci?'700 ':'500 ')+fs+'px '+F;return x.measureText(String(r[ci])).width}))+24);
   let sum=want.reduce((a,v)=>a+v,0);b.cw=want.map(v=>v/sum*iw);if(sum<iw){const extra=iw-sum;b.cw=want.slice();b.cw[0]+=extra}
-  b.cells=b.rows.map(r=>r.map((v,ci)=>wrap(v,b.cw[ci]-24,(ci?'700 21px ':'500 21px ')+F)));b.rh=b.cells.map(r=>Math.max(...r.map(c=>c.length))*28+16);b.h=64+44+b.rh.reduce((a,v)=>a+v,0)+24;return b});
+  b.cells=b.rows.map(r=>r.map((v,ci)=>wrap(v,b.cw[ci]-20,(ci?'700 ':'500 ')+fs+'px '+F)));b.hc=b.head.map((h,ci)=>wrap(h,b.cw[ci]-20,'600 '+hf+'px '+F));b.hh=Math.max(...b.hc.map(c=>c.length))*24+20;b.rh=b.cells.map(r=>Math.max(...r.map(c=>c.length))*28+16);b.h=64+b.hh+b.rh.reduce((a,v)=>a+v,0)+24;return b});
  const extraH=BL.reduce((a,b)=>a+b.h+24,0);
  const H=TOP+colMax+(BL.length?40+extraH:0)+120;
  cv.width=W*S;cv.height=H*S;x.scale(S,S);x.textBaseline='alphabetic';
@@ -579,9 +581,9 @@ async function snapBlob(sel){sel=sel||[];const d=snapData(),sig=snapSig(sel);if(
     x.font='600 19px '+F;x.fillStyle='#6e6160';x.fillText(it[0],kx+36,yy+40);x.font='800 42px '+F;x.fillStyle='#2a1f1f';x.fillText(typeof it[1]==='number'?nf(it[1]):it[1],kx+16,yy+92);x.font='500 18px '+F;x.fillStyle='#6e6160';x.fillText(it[2],kx+16,yy+120)})}
   else if(b.type==='list'){b.items.forEach((it,i)=>{const l=b.lines[i];x.fillStyle=it[2]?'#fbe3e1':'#f8ece6';x.beginPath();x.roundRect(PAD+24,yy+2,82,38,9);x.fill();x.font='800 23px '+F;x.fillStyle=it[2]?'#b3261e':'#2a1f1f';x.textAlign='center';x.fillText(it[0],PAD+65,yy+29);x.textAlign='left';
     x.font=LF;x.fillStyle='#2a1f1f';l.forEach((ln,k)=>x.fillText(ln,PAD+124,yy+28+k*LH));yy+=l.length*LH+18})}
-  else{let cx=PAD+20;x.fillStyle='#702020';x.beginPath();x.roundRect(PAD+20,yy,W-PAD*2-40,44,8);x.fill();x.font='600 20px '+F;x.fillStyle='#fff';b.head.forEach((h,ci)=>{const R=b.num[ci];x.textAlign=R?'right':'left';x.fillText(h,R?cx+b.cw[ci]-12:cx+12,yy+29);cx+=b.cw[ci]});x.textAlign='left';yy+=44;
+  else{let cx=PAD+20;x.fillStyle='#702020';x.beginPath();x.roundRect(PAD+20,yy,W-PAD*2-40,b.hh,8);x.fill();x.font='600 '+b.hf+'px '+F;x.fillStyle='#fff';b.hc.forEach((h,ci)=>{const R=b.num[ci];x.textAlign=R?'right':'left';h.forEach((ln,k)=>x.fillText(ln,R?cx+b.cw[ci]-10:cx+10,yy+30+k*24));cx+=b.cw[ci]});x.textAlign='left';yy+=b.hh;
    b.cells.forEach((r,ri)=>{const last=ri===b.cells.length-1&&/^(total|subtotal)/i.test(String(b.rows[ri][0]));if(last||ri%2){x.fillStyle=last?'#f3e1d9':'#faf5f2';x.fillRect(PAD+20,yy,W-PAD*2-40,b.rh[ri])}let cx2=PAD+20;
-    r.forEach((c,ci)=>{const R=b.num[ci];x.font=(R||last?'700 21px ':'500 21px ')+F;x.fillStyle='#2a1f1f';x.textAlign=R?'right':'left';c.forEach((ln,k)=>x.fillText(ln,R?cx2+b.cw[ci]-12:cx2+12,yy+30+k*28));cx2+=b.cw[ci]});x.textAlign='left';yy+=b.rh[ri]})}
+    r.forEach((c,ci)=>{const R=b.num[ci];x.font=(R||last?'700 ':'500 ')+b.fz+'px '+F;x.fillStyle='#2a1f1f';x.textAlign=R?'right':'left';c.forEach((ln,k)=>x.fillText(ln,R?cx2+b.cw[ci]-10:cx2+10,yy+30+k*28));cx2+=b.cw[ci]});x.textAlign='left';yy+=b.rh[ri]})}
   y+=b.h+24});
  const fy=H-64;x.font='600 24px '+F;x.fillStyle='#2a1f1f';x.fillText(`Shop drawings submitted: ${nf(d.k.sub1)} of ${nf(E1.length)} (${pct(d.k.sub1,E1.length)})`,PAD,fy);
  x.textAlign='right';x.font='500 20px '+F;x.fillStyle='#8a7c7a';x.fillText('Vision Construction · Technical Office Control Center · '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),W-PAD,fy);x.textAlign='left';
