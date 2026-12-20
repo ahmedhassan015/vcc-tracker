@@ -21,7 +21,7 @@ const gName=g=>GN[g]||g;
 const DISC=['Civil','Architectural','Mechanical','Electrical','ICT'];
 const ALLG=['Civil','Architectural','Mechanical','Electrical','ICT','Staircase','External','Utilities'];
 const ROLES=['Manager','Document Control','Engineer','Site Engineer','Quantity Surveyor','Certificates','Procurement','Planning','Back-office','Viewer'];
-const ROLEDUTY={'Site Engineer':['ir'],'Quantity Surveyor':['tko'],'Certificates':['cert'],'Document Control':['ir']};
+const ROLEDUTY={'Site Engineer':['ir'],'Quantity Surveyor':['tko'],'Certificates':['cert'],'Document Control':['ir','log']};
 const tag=s=>`<span class="tag ${s}" style="background:var(--${s})">${esc(s)}</span>`;
 const legend=ks=>'<div class="leg">'+ks.map(k=>`<span><i style="background:var(--${k[0]})"></i>${k[1]}</span>`).join('')+'</div>';
 
@@ -78,7 +78,7 @@ const ACCESS={
  Planning:['dash','ir','plan','chat','rfi','issues','e1','e2','po','meet','notes','settings'],
  Viewer:['dash','chat','rfi','issues','e1','e2','po','meet','notes','settings']};
 const pagesOf=p=>{if(!p)return null;return Array.isArray(p.pages)?p.pages.concat(['dash','settings']):(ACCESS[p.role]||ACCESS.Viewer)};
-const canSee=r=>{if(IS_OWNER)return true;const p=person(myPid());const a=p?pagesOf(p):(ACCESS[myRole()]||ACCESS.Viewer);return a==='*'||a.includes(r)};
+const canSee=r=>{if(IS_OWNER)return true;if(r==='sync'&&canEditLog())return true;const p=person(myPid());const a=p?pagesOf(p):(ACCESS[myRole()]||ACCESS.Viewer);return a==='*'||a.includes(r)};
 const SCOPED=r=>r==='Engineer'||r==='Back-office';
 // engineers see only their own disciplines in the logs
 const inScope=g=>{if(isDC())return true;const r=myRole();if(!SCOPED(r))return true;const d=myDisc();if(!d)return false;return d.includes(g)||(d.includes('Civil')&&['Staircase','External','Utilities'].includes(g))};
@@ -179,7 +179,7 @@ function revErrors(){const o=[];E1.forEach(x=>{for(let i=1;i<x.rv.length;i++){co
 async function loadXLSX(){if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
 async function saveChunks(col,rows,meta){const v=Date.now(),n=Math.ceil(rows.length/150);for(let i=0;i<n;i++)await DB.collection(col).doc((meta.prefix||'c')+i).set({j:JSON.stringify(rows.slice(i*150,i*150+150)),v});await DB.collection(col).doc(meta.id).set({...meta,chunks:n,v,n:rows.length,ts:v,by:myPid()||''});return v}
 async function parseAcx(file){
- if(!(DB&&isDC())){ACXMSG='Only the manager or document control can upload the Aconex export, while signed in.';render();return}
+ if(!(DB&&canEditLog())){ACXMSG='Only the manager or document control can upload the Aconex export, while signed in.';render();return}
  ACXMSG='Reading file…';render();
  try{await loadXLSX();
   const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});
@@ -222,7 +222,7 @@ function parseE2(wb){
 // Each drawing / material is one document in db collections "e1" / "e2".
 // Document Control (and the manager) edit them directly, or sync them from an uploaded Excel log.
 let BUNDLE={e1:[],e2:[]},LIVE={e1:false,e2:false},SYNC=null,SYNCMSG='',BUSY=false;
-const canEditLog=()=>isDC();
+const canEditLog=()=>isMgr()||dutiesOf(person(myPid())).includes('log');
 const hsh=s=>{let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h.toString(36)};
 // matching key: document number, or discipline + title (+ occurrence) when the number is broken
 function keysE1(rows){const seen={};return rows.map(x=>{if(x.no)return x.no.toUpperCase();const b='T|'+x.g+'|'+x.t.toUpperCase();seen[b]=(seen[b]||0)+1;return b+'|'+seen[b]})}
@@ -376,6 +376,10 @@ async function mkLogin(q){const em=String(q.email||'').trim().toLowerCase();if(!
 const PAGEKEYS=()=>Object.keys(ROUTES).filter(k=>!['more','dash','settings'].includes(k)).concat(['disc']);
 const pageLabel=k=>k==='disc'?'Discipline pages':(ROUTES[k]||[k])[0];
 function roleDefault(r){const a=ACCESS[r]||ACCESS.Viewer;return a==='*'?PAGEKEYS():a.filter(k=>k!=='dash'&&k!=='settings')}
+const DPRE=[['','— None —',[]],['civil','Civil (structural)',['Civil']],['arch','Architectural',['Architectural']],['ca','Civil & Architectural',['Civil','Architectural']],['elec','Electrical',['Electrical']],['mech','Mechanical',['Mechanical']],['em','Electrical & Mechanical',['Electrical','Mechanical']],['ict','ICT',['ICT']],['mep','Mechanical, Electrical & ICT',['Mechanical','Electrical','ICT']]];
+// Civil already covers the staircase, external works and utilities
+const dpreOf=d=>{d=(d||[]).filter(g=>!((d||[]).includes('Civil')&&['Staircase','External','Utilities'].includes(g))).sort().join('|');const m=DPRE.find(x=>x[2].slice().sort().join('|')===d);return m?m[0]:'custom'};
+const dpreSel=(d,attrs)=>{const cur=dpreOf(d);return `<select ${attrs}>${DPRE.map(([k,l])=>`<option value="${k}" ${cur===k?'selected':''}>${l}</option>`).join('')}<option value="custom" ${cur==='custom'?'selected':''}>Other…${cur==='custom'?' ('+esc((d||[]).map(gName).join(', '))+')':''}</option></select>`};
 function personDlg(pid){if(!isMgr())return;const p=pid?person(pid):null,isNew=!p,q=p||{n:'',title:'',role:'Engineer',d:[],email:'',mobile:''};
  const role=q.role||'Engineer',def=roleDefault(role),cur=Array.isArray(q.pages)?q.pages:def,all=false,dut=dutiesOf(q),hasLogin=q.email&&(COL.members||[]).some(x=>x.id===String(q.email).toLowerCase());
  const box=(name,val,on,lab,dis)=>`<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="${name}" value="${esc(val)}" ${on?'checked':''} ${dis?'disabled':''} style="width:16px;height:16px;min-width:0">${esc(lab)}</label>`;
@@ -386,7 +390,8 @@ function personDlg(pid){if(!isMgr())return;const p=pid?person(pid):null,isNew=!p
  <label>Role (access)<select name="role">${ROLES.map(r=>`<option ${r===role?'selected':''}>${r}</option>`).join('')}</select></label>
  <label>Email (for sign-in)<input name="email" type="email" maxlength="120" value="${esc(q.email||'')}" placeholder="name@company.com"></label>
  <label>WhatsApp mobile<input name="mobile" maxlength="30" value="${esc(q.mobile||'')}" placeholder="+966 5x xxx xxxx"></label>
- <div class="w"><b style="font-size:13px">Disciplines</b> <span class="cnt">— engineers and back-office see only these</span>${grid(ALLG.map(g=>box('d',g,(q.d||[]).includes(g),gName(g))).join(''))}</div>
+ <label>Disciplines (engineers and back-office see only these)${dpreSel(q.d,'name="dp"')}</label>
+ <div class="w" id="dcust" ${dpreOf(q.d)==='custom'?'':'hidden'}><b style="font-size:13px">Pick the disciplines</b>${grid(ALLG.map(g=>box('d',g,(q.d||[]).includes(g),gName(g))).join(''))}</div>
  <div class="w"><b style="font-size:13px">Duties</b>${grid(DUTIES.map(([k,l])=>box('du',k,dut.includes(k),l)).join(''))}</div>
  <div class="w"><b style="font-size:13px">Pages this person can open</b> <span class="cnt" id="pgnote">— the role sets the defaults; tick or untick to change them for this person. Dashboard and Settings are always on.</span>${grid(PAGEKEYS().map(k=>box('pg',k,all||cur.includes(k),pageLabel(k),all)).join(''))}</div>
  ${HOSTED&&!hasLogin?`<label class="w" style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" name="mk" ${isNew?'checked':''} style="width:18px;height:18px;min-width:0"> Create the login now and email a link to set the password</label>`:''}
@@ -395,7 +400,7 @@ function personDlg(pid){if(!isMgr())return;const p=pid?person(pid):null,isNew=!p
 function personRole(F){const def=roleDefault(F.role.value);F.querySelectorAll('[name=pg]').forEach(c=>{c.disabled=false;c.checked=def.includes(c.value)})}
 async function savePerson(F){if(!isMgr())return;const id=F.dataset.id,old=id?person(id):null,fd=new FormData(F),role=fd.get('role');
  const pg=fd.getAll('pg'),def=roleDefault(role),same=pg.length===def.length&&def.every(k=>pg.includes(k));
- const p={...(old||{}),id:id||'pp'+uid(),n:String(fd.get('n')||'').trim(),title:String(fd.get('title')||'').trim(),role,d:fd.getAll('d'),duties:fd.getAll('du'),email:String(fd.get('email')||'').trim(),mobile:String(fd.get('mobile')||'').trim(),pages:same?null:pg,order:old?old.order:COL.people.length+1};
+ const p={...(old||{}),id:id||'pp'+uid(),n:String(fd.get('n')||'').trim(),title:String(fd.get('title')||'').trim(),role,d:(v=>v==='custom'?fd.getAll('d'):(DPRE.find(x=>x[0]===v)||DPRE[0])[2].slice())(fd.get('dp')),duties:fd.getAll('du'),dutyV:2,email:String(fd.get('email')||'').trim(),mobile:String(fd.get('mobile')||'').trim(),pages:same?null:pg,order:old?old.order:COL.people.length+1};
  if(!p.n)return;await save('people',p);audit(old?'Person updated':'Person added',p.n,old?old.role+(Array.isArray(old.pages)?' (custom)':''):'',p.role+(p.pages?' (custom pages)':''));
  closeDlg();if(fd.get('mk')&&p.email)await mkLogin(p);else if(fd.get('mk'))flash('Saved. Add an email to create the login.');render()}
 async function exportLog(kind){
@@ -741,7 +746,7 @@ function filt(kind){
 }
 function acxBox(){const R=runAcx(),u=ui.e1,k=(v,l,n,hot)=>`<button type="button" class="chip ${u.s===v?'on':''}" data-f="s" data-v="${v}" style="height:auto;padding:8px 14px;text-align:start">${hot&&n&&u.s!==v?'<b class="n" style="color:var(--D)">':'<b class="n">'}${nf(n)}</b> ${l}</button>`;
  return `<div class="card" style="margin-bottom:12px"><div class="sh2" style="margin-bottom:6px"><h3 style="margin:0">Aconex sync</h3><span class="cnt" style="margin:0">${R.date?`Last Aconex file <b class="n">${fd(R.date)}</b> · ${esc(R.file)} · ${nf(R.total)} rows`:'No Aconex file uploaded yet'}</span></div>
- ${isDC()&&DB?`<form class="f" style="margin:0 0 8px;box-shadow:none;border:0;padding:0" onsubmit="return false"><label class="w">Upload the Aconex export — Documents → Document Register → Export to Excel<input type="file" id="acxfile" accept=".xlsx,.xls,.csv"></label>${ACXMSG?`<div class="w cnt" style="margin:0">${esc(ACXMSG)}</div>`:''}</form>`:''}
+ ${canEditLog()&&DB?`<form class="f" style="margin:0 0 8px;box-shadow:none;border:0;padding:0" onsubmit="return false"><label class="w">Upload the Aconex export — Documents → Document Register → Export to Excel<input type="file" id="acxfile" accept=".xlsx,.xls,.csv"></label>${ACXMSG?`<div class="w cnt" style="margin:0">${esc(ACXMSG)}</div>`:''}</form>`:''}
  ${R.date?`<div class="chips" style="margin:0;flex-wrap:wrap">${k('DIFF','differ from Aconex (code or revision)',R.diff.length,1)}${k('NF','submitted in the log, not found on Aconex',R.nf.length,1)}<a class="chip" href="#sync" style="height:auto;padding:8px 14px;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:inherit"><b class="n">${nf(R.onlyA.length)}</b> on Aconex, not in the log →</a><span class="chip" style="height:auto;padding:8px 14px"><b class="n">${nf(R.same)}</b> same</span></div>`:'<p class="cnt" style="margin:0">After the upload, every drawing is compared with Aconex by document number, revision and code.</p>'}</div>`}
 function vLog(kind){
  const u=ui[kind],src=(kind==='e1'?E1:E2).filter(x=>inScope(x.g)),gs=[...new Set(src.map(x=>x.g))],ss=['NS','UR','A','B','C','D'],r=filt(kind);
@@ -923,7 +928,7 @@ function vSettings(){
  <div class="scroll"><table class="t"><thead><tr><th>Role</th><th>Pages</th></tr></thead><tbody>${ROLES.map(r=>`<tr><td><b>${r}</b></td><td class="cnt">${ACCESS[r]==='*'?'Everything, including settings, emails, sources and audit':ACCESS[r].map(k=>k==='disc'?'Discipline pages':(ROUTES[k]||[k])[0]).join(' · ')}</td></tr>`).join('')}</tbody></table></div></div>
  <div class="scroll card"><table class="t"><thead><tr><th>Name</th><th>Title</th><th>Role (access)</th><th>Disciplines</th><th>Duties</th><th>Email</th><th>WhatsApp mobile</th><th>Sign-in</th></tr></thead><tbody>${PPL().map(p=>{const me=p.uid&&p.uid===ME;
   const sg=HOSTED?(p.uid?(me?'<span class="ok">✓ This is you</span>':'<span class="ok">✓ Signed in before</span>'):'')+(M&&p.email&&!(me)?` <button type="button" class="btn sm" data-mklogin="${esc(p.id)}">${(COL.members||[]).some(x=>x.id===p.email.toLowerCase())?'Resend password link':'Create login'}</button>`:M&&!p.email?'<span class="cnt">Add an email first</span>':''):p.uid?(me?'<span class="ok">✓ This is you</span>':`<span class="ok">✓ Linked</span>${M?` <button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-unlink="${esc(p.id)}">Unlink</button>`:''}`):p.claim?(M?`<span class="late">Request</span> <button type="button" class="btn sm" data-capp="${esc(p.id)}">Approve</button> <button type="button" class="btn sm" style="background:var(--D)" data-crej="${esc(p.id)}">Reject</button>`:p.claim===ME?'<span class="cnt">Waiting for manager</span>':'<span class="cnt">Request pending</span>'):(ME&&!myPid()||IS_OWNER&&!p.uid&&p.role==='Manager'?`<button type="button" class="btn sm" data-meis="${esc(p.id)}">This is me</button>`:p.email?'<span class="cnt">By email</span>':'<span class="cnt">Not linked</span>');
-  return `<tr data-pid="${esc(p.id)}"><td><input data-pf="n" value="${esc(p.n)}" ${ro}></td><td><input data-pf="title" value="${esc(p.title||'')}" ${ro}></td><td><select data-pf="role" ${ro}>${ROLES.map(r=>`<option ${p.role===r?'selected':''}>${r}</option>`).join('')}</select></td><td><input data-pf="d" value="${esc((p.d||[]).join(', '))}" placeholder="e.g. Mechanical, ICT" ${ro}></td><td style="min-width:170px">${DUTIES.map(([k,l])=>`<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;white-space:nowrap"><input type="checkbox" data-pduty="${esc(p.id)}" value="${k}" ${dutiesOf(p).includes(k)?'checked':''} ${ro} style="width:16px;height:16px;min-width:0">${l}</label>`).join('')}</td><td><input data-pf="email" type="email" value="${esc(p.email||'')}" placeholder="name@company.com" ${ro}></td><td><input data-pf="mobile" value="${esc(p.mobile||'')}" placeholder="+966 5x xxx xxxx" ${ro}></td><td style="white-space:nowrap">${sg}${M?` <button type="button" class="btn sm" data-pedit="${esc(p.id)}">Edit access</button>`:''}${Array.isArray(p.pages)?' <span class="tag" style="background:var(--UR)">custom pages</span>':''}${M?` <button type="button" class="btn sm" style="background:var(--D)" data-pdel="${esc(p.id)}" aria-label="Remove ${esc(p.n)}">✕</button>`:''}</td></tr>`}).join('')||'<tr><td colspan="8" class="cnt">No team members yet.</td></tr>'}</tbody></table></div>
+  return `<tr data-pid="${esc(p.id)}"><td><input data-pf="n" value="${esc(p.n)}" ${ro}></td><td><input data-pf="title" value="${esc(p.title||'')}" ${ro}></td><td><select data-pf="role" ${ro}>${ROLES.map(r=>`<option ${p.role===r?'selected':''}>${r}</option>`).join('')}</select></td><td style="min-width:190px">${dpreSel(p.d,`data-pdp="${esc(p.id)}" ${ro}`)}</td><td style="min-width:170px">${DUTIES.map(([k,l])=>`<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;white-space:nowrap"><input type="checkbox" data-pduty="${esc(p.id)}" value="${k}" ${dutiesOf(p).includes(k)?'checked':''} ${ro} style="width:16px;height:16px;min-width:0">${l}</label>`).join('')}</td><td><input data-pf="email" type="email" value="${esc(p.email||'')}" placeholder="name@company.com" ${ro}></td><td><input data-pf="mobile" value="${esc(p.mobile||'')}" placeholder="+966 5x xxx xxxx" ${ro}></td><td style="white-space:nowrap">${sg}${M?` <button type="button" class="btn sm" data-pedit="${esc(p.id)}">Edit access</button>`:''}${Array.isArray(p.pages)?' <span class="tag" style="background:var(--UR)">custom pages</span>':''}${M?` <button type="button" class="btn sm" style="background:var(--D)" data-pdel="${esc(p.id)}" aria-label="Remove ${esc(p.n)}">✕</button>`:''}</td></tr>`}).join('')||'<tr><td colspan="8" class="cnt">No team members yet.</td></tr>'}</tbody></table></div>
  ${M&&HOSTED&&colLive.people&&!COL.people.length?`<div class="msg" style="margin-top:12px">The team list is empty on this site. <button type="button" class="btn sm" data-seedteam="1">Add the 9 team members</button> (same names, roles and disciplines as before — add their emails after).</div>`:''}${M?`<div style="margin-top:12px"><button type="button" class="btn r" data-padd="1">+ Add team member</button> <span class="cnt">Set the position, access, disciplines and duties, and create the login in one step.</span></div>`:''}</section>
  <section class="sec"><h2>Submission targets</h2><p class="lead">By default the target is the planned submission date from the log (P6). Set a number of days to bring targets earlier for a discipline. Per-drawing targets are set from the drawing details.</p><div class="kp">${ALLG.map(g=>`<div><span>${esc(gName(g))}</span><input type="number" min="0" max="120" data-off="${g}" value="${esc(off[g]||0)}" ${ro} style="width:100%;height:40px;margin-top:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px"> <span>days earlier</span></div>`).join('')}</div></section>
  ${ACX_ON?` <section class="sec"><h2>Number mapping (old → new)</h2><p class="lead">Approved by Document Control. Each line replaces part of an Aconex number before matching, for old numbering such as MASAR-…-CDC.</p>
@@ -1175,8 +1180,9 @@ async function planSend(){
 
 // ================= SITE: IRs → quantities (take-off) → payment certificates =================
 // Collections: boq (contract items), ir (inspection requests), tko (take-off per IR), cert (payment certificates)
-const DUTIES=[['ir','Registers IRs'],['tko','Take-off (quantities)'],['cert','Prepares certificates'],['certok','Approves certificates']];
-const dutiesOf=p=>p?(p.duties||ROLEDUTY[p.role]||[]):[];
+const DUTIES=[['log','Updates the E1/E2 logs (Sources & sync, Aconex)'],['ir','Registers IRs'],['tko','Take-off (quantities)'],['cert','Prepares certificates'],['certok','Approves certificates']];
+// duties saved before the 'log' duty existed keep Document Control's log access
+const dutiesOf=p=>{if(!p)return [];const d=p.duties||ROLEDUTY[p.role]||[];return p.duties&&!p.dutyV&&p.role==='Document Control'&&!d.includes('log')?d.concat(['log']):d};
 const hasDuty=d=>{if(isMgr())return true;return dutiesOf(person(myPid())).includes(d)};
 const IRST=['Submitted','A','B','C','D'];const IRN={Submitted:'Submitted, waiting inspection',A:'Approved',B:'Approved with comments',C:'Revise & resubmit',D:'Rejected'};
 const irOk=r=>r.st==='A'||r.st==='B';
@@ -1368,10 +1374,11 @@ M.addEventListener('change',e=>{const T=e.target;
  if(T.id==='xerfile'&&T.files[0]){readXer(T.files[0]);T.value=''}
  if(T.dataset.imp&&T.files[0]){impRead(T.dataset.imp,T.files[0]);T.value='';return}
  if(T.closest&&T.closest('#impf')&&IMP){const f=T.closest('#impf'),o=Object.fromEntries(new FormData(f).entries());if(T.name==='sheet'){impSheet(o.sheet)}else if(T.name==='hdr'){IMP.hdr=Math.max(0,(+o.hdr||1)-1);impAuto()}else if(T.name.startsWith('m_')){IMP.map[T.name.slice(2)]=T.value===''?undefined:+T.value}render();return}
- if(T.dataset.pduty&&isMgr()){const q=person(T.dataset.pduty);if(q){const d=new Set(dutiesOf(q));T.checked?d.add(T.value):d.delete(T.value);save('people',{...q,duties:[...d]});audit('Duties',q.n,'',[...d].join(', '))}return}
+ if(T.dataset.pduty&&isMgr()){const q=person(T.dataset.pduty);if(q){const d=new Set(dutiesOf(q));T.checked?d.add(T.value):d.delete(T.value);save('people',{...q,duties:[...d],dutyV:2});audit('Duties',q.n,'',[...d].join(', '))}return}
  if(T.dataset.certq&&CERT){const [ir,boq]=T.dataset.certq.split('|'),t=tkoOf(ir),ln=t&&t.lines.find(l=>l.boq===boq),c=COL.cert.find(x=>x.id===CERT.id);if(!ln||!c)return;const max=+ln.q-certQty(ir,boq,c.id);let q=Math.max(0,Math.min(max,num(T.value)));certPatch(n=>setLine(n,ir,boq,q));return}
  if((T.dataset.dedn||T.dataset.dedt||T.dataset.dedv)!==undefined&&CERT){const i=+(T.dataset.dedn??T.dataset.dedt??T.dataset.dedv);certPatch(n=>{const d=n.ded[i];if(!d)return;if(T.dataset.dedn!==undefined)d.n=T.value.slice(0,80);if(T.dataset.dedt!==undefined)d.t=T.value;if(T.dataset.dedv!==undefined)d.v=num(T.value)});return}
  if(T.id==='acxfile'&&T.files[0])parseAcx(T.files[0]);
+ if(T.dataset.pdp&&isMgr()){const q=person(T.dataset.pdp);if(!q)return;if(T.value==='custom'){personDlg(q.id);return}const d=(DPRE.find(x=>x[0]===T.value)||DPRE[0])[2].slice();save('people',{...q,d});audit('Person disciplines',q.n,(q.d||[]).join(', '),d.join(', '));return}
  if(T.dataset.pf&&isMgr()){const pid=T.closest('tr').dataset.pid,q=person(pid);if(!q)return;const f=T.dataset.pf,old=f==='d'?(q.d||[]).join(', '):q[f]||'';const v=f==='d'?T.value.split(',').map(s=>s.trim()).filter(Boolean).map(s=>ALLG.find(g=>g.toLowerCase()===s.toLowerCase())||s):T.value.trim().slice(0,120);save('people',{...q,[f]:v});audit('Person '+f,q.n,old,Array.isArray(v)?v.join(', '):v)}
  if(T.dataset.off&&isMgr()){const S=SET(),off={...(S.off||{})},old=off[T.dataset.off]||0;off[T.dataset.off]=Math.max(0,Math.min(120,+T.value||0));save('settings',{...S,id:'main',off});audit('Target offset '+T.dataset.off,'',old,off[T.dataset.off])}
 });
@@ -1484,7 +1491,7 @@ M.addEventListener('submit',e=>{
  if(f.classList.contains('tplf')){if(!isMgr())return;const k=f.dataset.tpl,S=SET(),tp={...(S.tpl||{})};tp[k]={s:(o.s||'').slice(0,200),b:(o.b||'').slice(0,3000)};save('settings',{...S,id:'main',tpl:tp});audit('Email template saved',k,'','');return}
 });
 $('#dlgX').addEventListener('click',()=>{try{$('#dlg').close()}catch(x){$('#dlg').removeAttribute('open')}});
-$('#dlg').addEventListener('change',async e=>{const T=e.target;if(T.closest&&T.closest('#repf')){repPrep();return}if(T.id==='rfiaddf'&&T.files.length){const r=COL.rfi.find(x=>x.id===T.dataset.id);if(!r)return;RFIPEND=[];RFIDEL=new Set();rfiAddFiles(T.files,r);if(!RFIPEND.length)return;try{const add=await rfiUpload(r.id);const cur=COL.rfi.find(x=>x.id===r.id)||r;await save('rfi',{...cur,files:(cur.files||[]).concat(add),upd:Date.now()});audit('RFI attachments',r.no,'',add.map(x=>x.name).join(', '));flash('Added '+add.length+' file(s).');setTimeout(()=>rfiDetail(r.id),300)}catch(x){flash('A file could not be uploaded.')}return}
+$('#dlg').addEventListener('change',async e=>{const T=e.target;if(T.name==='dp'&&T.form&&T.form.id==='personf'){const c=$('#dcust');if(c)c.hidden=T.value!=='custom';return}if(T.closest&&T.closest('#repf')){repPrep();return}if(T.id==='rfiaddf'&&T.files.length){const r=COL.rfi.find(x=>x.id===T.dataset.id);if(!r)return;RFIPEND=[];RFIDEL=new Set();rfiAddFiles(T.files,r);if(!RFIPEND.length)return;try{const add=await rfiUpload(r.id);const cur=COL.rfi.find(x=>x.id===r.id)||r;await save('rfi',{...cur,files:(cur.files||[]).concat(add),upd:Date.now()});audit('RFI attachments',r.no,'',add.map(x=>x.name).join(', '));flash('Added '+add.length+' file(s).');setTimeout(()=>rfiDetail(r.id),300)}catch(x){flash('A file could not be uploaded.')}return}
  const F=e.target.form;if(F&&F.id==='personf'&&e.target.name==='role')personRole(F)});
 $('#dlg').addEventListener('click',e=>{if(e.target.id==='dlg'){try{e.target.close()}catch(x){}return}
  const b=e.target.closest('button');if(!b)return;
