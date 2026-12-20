@@ -1,3 +1,4 @@
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.VCC_INSTALL=e});
 // VCC Project Tracker — hosting layer.
 // Gives the app the same storage / sign-in / download interface it uses on Claude,
 // backed by Firebase (Authentication + Cloud Firestore). Shows the login page first.
@@ -17,7 +18,7 @@ const css=`#vccLogin{position:fixed;inset:0;z-index:100;background:#f6f3f0;displ
 #vccLogin img{height:72px;display:block;margin:0 auto 10px}#vccLogin h1{font-size:21px;color:#702020;text-align:center;margin:0 0 4px}#vccLogin p{font-size:13px;color:#6e6160;text-align:center;margin:0 0 18px}
 #vccLogin label{display:grid;gap:5px;font-size:13px;color:#6e6160;margin-bottom:12px}#vccLogin input{height:46px;border:1px solid #e8dfda;border-radius:10px;padding:0 12px;font-size:16px}
 #vccLogin button{width:100%;height:46px;border:0;border-radius:10px;background:#702020;color:#fff;font-weight:600;font-size:15px;cursor:pointer}#vccLogin .lnk{background:none;color:#702020;height:auto;margin-top:12px;font-weight:500;font-size:13px}
-#vccLogin .err{color:#b3261e;font-size:13px;min-height:18px;text-align:center;margin:8px 0 0}#vccOut{position:fixed;bottom:12px;inset-inline-start:12px;z-index:60;font:12px Inter,sans-serif;background:#fff;border:1px solid #e8dfda;border-radius:8px;padding:6px 10px;cursor:pointer;color:#702020}`;
+#vccLogin .err{color:#b3261e;font-size:13px;min-height:18px;text-align:center;margin:8px 0 0}@media(max-width:899px){#vccOut{display:none!important}}#vccOut{position:fixed;bottom:12px;inset-inline-start:12px;z-index:60;font:12px Inter,sans-serif;background:#fff;border:1px solid #e8dfda;border-radius:8px;padding:6px 10px;cursor:pointer;color:#702020}`;
 function loginPage(msg){
  let el=document.getElementById('vccLogin');if(!el){const st=document.createElement('style');st.textContent=css;document.head.appendChild(st);el=document.createElement('div');el.id='vccLogin';document.body.appendChild(el)}
  el.innerHTML=`<form class="box" id="vccLf"><img src="logo.png" alt="Vision Construction"><h1>Technical Office Control Center</h1><p>${CFG.project||'Civil Defense Building · 811024'}</p>
@@ -30,7 +31,7 @@ function loginPage(msg){
   err.textContent=/invalid|wrong|not-found|credential/i.test(x.code||'')?'Wrong email or password.':/too-many/i.test(x.code||'')?'Too many tries — wait a few minutes.':'Could not sign in ('+(x.code||'error')+').'}};
  el.querySelector('#vccForgot').onclick=async()=>{const e=f.e.value.trim();if(!e){err.textContent='Type your email first, then press this again.';return}try{await fb.auth.sendPasswordResetEmail(auth,e);err.style.color='#1b7f4b';err.textContent='We sent a link to '+e+' to set your password. Check your inbox (and spam).'}catch(x){err.style.color='';err.textContent='Could not send the link ('+(x.code||'error')+').'}};
 }
-function signedIn(){const el=document.getElementById('vccLogin');if(el)el.remove();if(!document.getElementById('vccOut')){const b=document.createElement('button');b.id='vccOut';b.textContent='Sign out';b.onclick=()=>fb.auth.signOut(auth).then(()=>location.reload());document.body.appendChild(b)}}
+function signedIn(){const el=document.getElementById('vccLogin');if(el)el.remove();if(!document.getElementById('vccOut')){const b=document.createElement('button');b.id='vccOut';b.textContent='Sign out';b.onclick=()=>window.VCC_HOST.signOut();document.body.appendChild(b)}}
 
 // ---------- Firestore adapter with the same surface the app uses
 function wrapDoc(s){return {id:s.id,exists:s.exists(),data:()=>s.data(),metadata:s.metadata}}
@@ -64,7 +65,7 @@ const isOwner=()=>!!(user&&OWNER&&(user.email||'').toLowerCase()===OWNER);
 const DOWNLOADS={async save({filename,data}){const blob=data instanceof Blob?data:new Blob([data]);const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);return {status:'saved'}}};
 
 // manager creates a login for a team member; they get an email to set their own password
-window.VCC_HOST={hosted:true,
+window.VCC_HOST={hosted:true,signOut:()=>fb.auth.signOut(auth).then(()=>location.reload()),
  async createLogin(email){if(!isOwner())throw new Error('Only the manager can create logins.');const sec=fb.app.initializeApp(CFG.firebase,'creator'+Date.now());const sa=fb.auth.getAuth(sec);
   const tmp=Array.from(crypto.getRandomValues(new Uint8Array(18)),b=>b.toString(36)).join('').slice(0,20)+'A!9';
   try{await fb.auth.createUserWithEmailAndPassword(sa,email,tmp)}catch(e){if(!/email-already-in-use/.test(e.code||''))throw e}finally{try{await fb.auth.signOut(sa)}catch(x){}}

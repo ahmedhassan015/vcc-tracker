@@ -2,6 +2,13 @@
 <html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#702020">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="VCC Tracker">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VCC Project Tracker — Civil Defense</title>
 <link rel="icon" href="logo.png">
@@ -23,7 +30,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
 :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .scroll{overflow-x:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-</style>
+@media(max-width:759px){.chatg{grid-template-columns:minmax(0,1fr)!important}.chatg:not(.open)>.thr{display:none}.chatg.open>.lst{display:none}}.mback{display:none}@media(max-width:759px){.mback{display:inline-flex}}html{overflow-x:hidden}body{max-width:100vw}main{overflow-wrap:anywhere}main .n,main .tag,main th{overflow-wrap:normal}</style>
 </head>
 <body>
 <style>
@@ -125,9 +132,9 @@ dialog#dlg::backdrop{background:rgba(40,10,10,.45)}.dlgIn{padding:18px;overflow:
 <dialog id="dlg" aria-label="Details"><div class="dlgIn"><button type="button" id="dlgX" class="x" aria-label="Close">✕</button><div id="dlgBody"></div></div></dialog>
 <main id="main"><p class="cnt">Loading project data…</p></main>
 </div>
-<script src="config.js?v=1797779656"></script>
-<script src="shim.js?v=1797779656"></script>
-<script src="app.js?v=1797779656"></script>
-<script>/* reload once when a newer version of the site is published */(function(){var V='1797779656';fetch(location.pathname+'?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/app\.js\?v=(\d+)/);if(m&&m[1]!==V&&sessionStorage.getItem('vccV')!==m[1]){sessionStorage.setItem('vccV',m[1]);location.reload()}}).catch(function(){})})();</script>
+<script src="config.js?v=1797796966"></script>
+<script src="shim.js?v=1797796966"></script>
+<script src="app.js?v=1797796966"></script>
+<script>/* reload once when a newer version of the site is published */(function(){var V='1797796966';fetch(location.pathname+'?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/app\.js\?v=(\d+)/);if(m&&m[1]!==V&&sessionStorage.getItem('vccV')!==m[1]){sessionStorage.setItem('vccV',m[1]);location.reload()}}).catch(function(){})})();</script>
 </body>
 </html>

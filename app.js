@@ -944,10 +944,11 @@ function vAudit(){
  return `<section class="sec"><h2>Audit log</h2><p class="lead">Every change with who, source, old value, new value and time. There is no edit or delete for these rows in the app.</p>${dbNote()}
  <div class="scroll card"><table class="t"><thead><tr><th>Time</th><th>Who</th><th>Source</th><th>Action</th><th>Item</th><th>Old</th><th>New</th></tr></thead><tbody>${a.map(r=>`<tr><td class="n" style="white-space:nowrap">${new Date(r.ts).toLocaleString('en-GB')}</td><td>${esc(pName(r.who))}</td><td>${esc(r.src)}</td><td>${esc(r.action)}</td><td><code>${esc(r.item)}</code></td><td>${esc(r.old)}</td><td>${esc(r.nw)}</td></tr>`).join('')||'<tr><td colspan="7" class="cnt">None</td></tr>'}</tbody></table></div></section>`;
 }
-function vMore(){return `<section class="sec"><h2>More</h2><div class="dg">${Object.keys(ROUTES).filter(k=>!PRIM.includes(k)&&k!=='more'&&canSee(k)).map(x=>`<a class="dc" href="#${x}"><h3>${ROUTES[x][0]}</h3></a>`).join('')}</div></section>`}
+function vMore(){return `<section class="sec"><h2>More</h2><div class="dg">${Object.keys(ROUTES).filter(k=>!PRIM.includes(k)&&k!=='more'&&canSee(k)).map(x=>`<a class="dc" href="#${x}"><h3>${ROUTES[x][0]}</h3></a>`).join('')}</div>
+ ${HOSTED?`<div class="act" style="margin-top:18px;gap:10px">${window.VCC_INSTALL?'<button type="button" class="btn r" data-install="1">📲 Install on this phone</button>':''}<button type="button" class="btn sm" style="background:var(--NS);color:var(--ink);height:44px" data-signout="1">Sign out</button></div>${window.VCC_INSTALL?'':'<p class="cnt">To put the app on your home screen: in Chrome tap ⋮ → <b>Add to Home screen</b> (or <b>Install app</b>). On iPhone: Share → <b>Add to Home Screen</b>.</p>'}`:''}</section>`}
 
 // ---------- private messages: manager <-> each team member (db rule: only the page owner and that member can read a thread)
-const DMS={};let chatSel=null,chatMode='msg',lastSent=null;const readMark={};
+const DMS={};let chatSel=null,chatMode='msg',lastSent=null,chatOpen=false;const readMark={};
 const HOSTED=!!(window.VCC_HOST&&window.VCC_HOST.hosted);
 const APP_URL=HOSTED?((window.VCC_CONFIG||{}).appUrl||location.href.split('#')[0]):'https://claude.ai/artifact/2VJayThiGwjhFBnb9qfWrD';
 function waNotify(pid,text){const p=person(pid);if(!p)return '';const w=waNum(p.mobile);if(!w)return `<span class="cnt">${esc(first(p.n))} has not linked WhatsApp yet.</span>`;if(p.wa===false)return `<span class="cnt">${esc(first(p.n))} turned WhatsApp notifications off.</span>`;
@@ -1005,7 +1006,7 @@ function vChat(){
  if(!sel)right='<p class="cnt">Add team members in Settings.</p>';
  else if(!sel.uid)right=`<h3>${esc(sel.n)}</h3><div class="msg">${esc(first(sel.n))} has not signed in yet. Share the page with them; once their account is linked, the conversation opens here. Meanwhile you can reach them outside the app:</div>${contactBtns(sel.id,'Message from the Technical Office',`Dear ${first(sel.n)},\n\n`)||'<p class="cnt">No WhatsApp or email saved yet — add them in Settings.</p>'}`;
  else right=`<div class="sh2"><h3>${esc(sel.n)} <span class="cnt">· ${esc(sel.title||sel.role)}</span></h3>${contactBtns(sel.id,'Message from the Technical Office',`Dear ${first(sel.n)},\n\n`)}</div><div id="thread" style="max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px 12px;background:var(--bg)">${(T&&T.msgs.length)?T.msgs.map(m=>bubble(m,true,sel.id)).join(''):'<p class="cnt">No messages yet. Send a message, their discipline status, or an order.</p>'}</div>${composer(sel.id)}`;
- return `<section class="sec"><h2>Messages</h2>${intro}<div class="grid" style="grid-template-columns:minmax(0,280px) minmax(0,1fr);gap:14px;align-items:start"><div class="card" style="padding:0;overflow:hidden">${list||'<p class="cnt" style="padding:12px">No team members yet.</p>'}</div><div class="card">${right}</div></div></section>`;
+ return `<section class="sec"><h2>Messages</h2>${intro}<div class="grid chatg ${chatOpen?'open':''}" style="grid-template-columns:minmax(0,280px) minmax(0,1fr);gap:14px;align-items:start"><div class="card lst" style="padding:0;overflow:hidden">${list||'<p class="cnt" style="padding:12px">No team members yet.</p>'}</div><div class="card thr"><button type="button" class="btn sm mback" data-chatback="1" style="background:var(--NS);color:var(--ink);margin-bottom:10px">← All conversations</button>${right}</div></div></section>`;
 }
 async function sendDM(pid,o){
  const p=person(pid),uid=IS_OWNER?(p&&p.uid):ME;if(!uid||!DB)return;const tx=(o.text||'').trim();if(!tx)return;
@@ -1391,6 +1392,8 @@ M.addEventListener('click',e=>{
  if(b=g('[data-mklogin]')){const q=person(b.dataset.mklogin);if(!q||!q.email||!isMgr())return;const em=q.email.trim().toLowerCase();b.disabled=true;b.textContent='Working…';
   mkLogin(q).then(render);return}
  if(b=g('[data-acxf]')){ui.e1.s=b.dataset.acxf;ui.e1.g='all';ui.e1.q='';ui.e1.n=40;if(location.hash==='#e1'){e.preventDefault();flip=true;render();scrollTo(0,0)}return}
+ if(b=g('[data-signout]')){window.VCC_HOST&&window.VCC_HOST.signOut&&window.VCC_HOST.signOut();return}
+ if(b=g('[data-install]')){const ev=window.VCC_INSTALL;if(ev){ev.prompt();ev.userChoice.finally(()=>{window.VCC_INSTALL=null;render()})}return}
  if(b=g('[data-padd]')){personDlg(null);return}
  if(b=g('[data-pedit]')){personDlg(b.dataset.pedit);return}
  if(b=g('[data-guest]')){guestOK=true;flip=true;render();return}
@@ -1428,7 +1431,8 @@ M.addEventListener('click',e=>{
  if(b=g('[data-pickg]')){const gg=b.dataset.pickg;document.querySelectorAll('#rfif input[name=cc]').forEach(i=>{const p=person(i.value);if(p&&((p.d||[]).includes(gg)||p.role===gg))i.checked=true});return}
  if(b=g('[data-rfi]')){rfiDetail(b.dataset.rfi);return}
  if(b=g('[data-wadismiss]')){lastSent=null;render();return}
- if(b=g('[data-chatsel]')){chatSel=b.dataset.chatsel;chatMode='msg';lastSent=null;render();setTimeout(()=>{const t=$('#thread');if(t)t.scrollTop=t.scrollHeight},50);return}
+ if(b=g('[data-chatback]')){chatOpen=false;flip=true;render();scrollTo(0,0);return}
+ if(b=g('[data-chatsel]')){chatSel=b.dataset.chatsel;chatOpen=true;if(innerWidth<760)scrollTo(0,0);chatMode='msg';lastSent=null;render();setTimeout(()=>{const t=$('#thread');if(t)t.scrollTop=t.scrollHeight},50);return}
  if(b=g('[data-cmode]')){chatMode=b.dataset.cmode;render();return}
  if(b=g('[data-oack]')){setOrder(b.dataset.oack,'ack');return}
  if(b=g('[data-odone]')){setOrder(b.dataset.odone,'done');return}
