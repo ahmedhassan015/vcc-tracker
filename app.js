@@ -28,7 +28,7 @@ const legend=ks=>'<div class="leg">'+ks.map(k=>`<span><i style="background:var(-
 // ---------- state
 let E1=[],E2=[],ROWD={e1:'2026-12-07',e2:'2026-12-07'},SRC='Bundled copy of E1/E2 (07-12-2026 "With Actual")';
 let DB=null,dbState='loading',ME=null,MYEMAIL=null,IS_OWNER=false,READY=false;
-const COLS=['people','posts','just','notes','audit','settings','nummap','mails','targets','tasks','updates','actions','kpi','e1','e2','rfi','xer','boq','ir','tko','cert'].concat(window.VCC_HOST?['members']:[]);
+const COLS=['people','posts','just','notes','audit','settings','nummap','mails','targets','tasks','updates','actions','kpi','e1','e2','rfi','xer','boq','ir','tko','cert','acx'].concat(window.VCC_HOST?['members']:[]);
 const COL={acx:[]};COLS.forEach(c=>COL[c]=[]);const colLive={};
 const ui={e1:{q:'',g:'all',s:'all',n:40},e2:{q:'',g:'all',s:'all',n:40}};
 let jTab='missing',nFilter='all',ACXMSG='',IMPMSG='';
@@ -155,7 +155,7 @@ let kpiBusy=false;
 function saveKpi(){if(!DB||!colLive.kpi||!READY||kpiBusy||!isMgr())return;const v=kpiVals(),cur=COL.kpi.find(x=>x.id===TODAY);if(cur&&Object.keys(v).every(k=>cur[k]===v[k]))return;kpiBusy=true;DB.collection('kpi').doc(TODAY).set({...v,id:TODAY,ts:Date.now()}).catch(()=>{}).finally(()=>{kpiBusy=false})}
 
 // ---------- Aconex matching (postponed: Document Control records Aconex codes in the E1/E2 logs)
-const ACX_ON=false;
+const ACX_ON=true;
 const nmap=u=>{for(const m of COL.nummap){if(m.old&&m.nw&&u.includes(m.old))u=u.replace(m.old,m.nw)}return u};
 const nk=no=>nmap(String(no||'').toUpperCase().trim().replace(/[_-]DWG$/,'')).replace(/-0*(\d+)$/,'-$1');
 const acxCode=s=>{s=String(s||'').trim();if(/^A\b/i.test(s))return 'A';if(/^B\b/i.test(s))return 'B';if(/^C\b/i.test(s))return 'C';if(/^D\b/i.test(s))return 'D';if(/terminat/i.test(s))return 'T';return 'UR'};
@@ -649,7 +649,7 @@ function vDash(){
  const llsl=offOk('e2')&&OE2.rows.TOTAL?'Long lead '+nf(OE2.rows.TOTAL[1])+' · Short lead '+nf(OE2.rows.TOTAL[2]):'Long lead '+nf(IT.filter(x=>iLead(x)==='long').length)+' · Short lead '+nf(IT.filter(x=>iLead(x)==='short').length);
  const R=runAcx(),LI=lateItems();
  const al=[
-  [R.diff.length,'Aconex differences (log ≠ Aconex)',R.date?'Aconex export of '+fd(R.date):'','#sync',1],
+  [R.diff.length,'Aconex differences (log ≠ Aconex)',R.date?'Aconex export of '+fd(R.date):'','#e1:DIFF',1],
   [LI.length,'Late against target',Object.entries(count(LI,l=>l.owner)).filter(([p])=>p).map(([p,n])=>first(pName(p))+' '+n).join(' · ')||(COL.people.length?'':'Assign owners in Settings to route these'),'#just',1],
   [k.noPO.length,'Approved materials (A/B) without PO number',k.poLate.length+' of these are past the planned PO date','#po',1],
   [k.over.length,'Drawings past planned submission date','','#e1',1],[k.over2.length,'Materials past planned approval, not approved','','#e2',1],
@@ -676,11 +676,11 @@ function vDash(){
  ${(()=>{const ur=E1.filter(x=>['UR','S'].includes(e1s(x))).map(x=>days((e1last(x)||[])[1],TODAY)).filter(d=>d!==null&&d>=0);const B=[[0,7],[8,14],[15,30],[31,99999]].map(([a,b])=>ur.filter(d=>d>=a&&d<=b).length),bm=Math.max(1,...B);
   const own=Object.entries(count(LI,l=>l.owner)).filter(([p])=>p).map(([p,n])=>first(pName(p))+' '+n).join(' · ');const jw=COL.just.filter(j=>j.st==='submitted'&&(isMgr()||j.by===myPid())).length;
   return `<div class="grid two" style="margin-bottom:14px"><div class="card"><h3>With the consultant, by age <span class="pill n">${nf(ur.length)}</span></h3><div class="db">${['0–7','8–14','15–30','> 30'].map((l,i)=>`<div><div class="h"><b>${l} days</b><span class="n">${nf(B[i])}</span></div><div class="strip"><i style="width:${B[i]/bm*100}%;background:var(--${i>2?'D':i>1?'C':'UR'})"></i></div></div>`).join('')}</div></div>
-  <div class="card"><h3>Control</h3><ul class="al"><li class="${R.diff.length?'hi':''}"><b class="n">${nf(R.diff.length)}</b><p><a href="#sync">Aconex differences</a><small>${R.date?'Aconex data '+fd(R.date):'No Aconex export uploaded yet — upload it in Sources & sync'}</small></p></li>
+  <div class="card"><h3>Control</h3><ul class="al"><li class="${R.diff.length?'hi':''}"><b class="n">${nf(R.diff.length)}</b><p><a href="#e1" data-acxf="DIFF">Aconex differences</a><small>${R.date?'Aconex data '+fd(R.date):'No Aconex export uploaded yet — upload it in Sources & sync'}</small></p></li>
   <li class="${LI.length?'hi':''}"><b class="n">${nf(LI.length)}</b><p><a href="#just">Late against target</a>${own?`<small>${esc(own)}</small>`:''}</p></li>
   <li class="${jw?'hi':''}"><b class="n">${nf(jw)}</b><p><a href="#just">Justifications waiting for you</a></p></li>
-  <li><b class="n">${nf((R.onlyA||[]).length+(R.nf||[]).length)}</b><p><a href="#sync">Needs your decision (number matching)</a><small>On Aconex but not in the log, or submitted in the log but not found on Aconex</small></p></li></ul></div></div>`})()}
- <div class="grid two"><div class="card"><h3>Critical alerts</h3><ul class="al">${al.map(a=>`<li class="${a[4]?'hi':''}"><b class="n">${nf(a[0])}</b><p>${a[3]?`<a href="${a[3]}">${a[1]}</a>`:a[1]}${a[2]?`<small>${esc(a[2])}</small>`:''}</p></li>`).join('')||'<li><p>None</p></li>'}</ul></div>
+  <li><b class="n">${nf((R.onlyA||[]).length+(R.nf||[]).length)}</b><p><a href="#e1" data-acxf="NF">Needs your decision (number matching)</a><small>On Aconex but not in the log, or submitted in the log but not found on Aconex</small></p></li></ul></div></div>`})()}
+ <div class="grid two"><div class="card"><h3>Critical alerts</h3><ul class="al">${al.map(a=>`<li class="${a[4]?'hi':''}"><b class="n">${nf(a[0])}</b><p>${a[3]?`<a href="${a[3].split(':')[0]}"${a[3].includes(':')?` data-acxf="${a[3].split(':')[1]}"`:''}>${a[1]}</a>`:a[1]}${a[2]?`<small>${esc(a[2])}</small>`:''}</p></li>`).join('')||'<li><p>None</p></li>'}</ul></div>
  <div class="card"><h3>PO follow-up</h3><div class="kp" style="margin-bottom:12px"><div class="hot"><b class="n">${nf(k.noPO.length)}</b><span>No PO number</span></div><div><b class="n">${nf(k.appr.length-k.noPO.length)}</b><span>Has PO number</span></div></div>
  ${OE2&&OE2.po&&OE2.po.TOTAL&&!(SCOPED(myRole())&&!isDC())?`<p class="note" style="margin-bottom:10px">Workbook PO summary (${fd(OE2.asOf)}): <b class="n">${nf(OE2.po.TOTAL[1])}</b> issued of <b class="n">${nf(OE2.po.TOTAL[0])}</b> · <b class="n">${nf(OE2.po.TOTAL[2])}</b> not issued</p>`:''}
  <p class="cnt" style="font-weight:600;color:var(--ink)">Next planned POs</p><ul class="al">${nextPO.map(x=>`<li><b class="n" style="font-size:12.5px">${fd(x.pop).slice(0,5)}</b><p>${esc(x.t)}<small>${esc(gName(x.g))}${x.v?' · '+esc(x.v):''}</small></p></li>`).join('')||'<li><p>None</p></li>'}</ul><p class="cnt"><a href="#po" style="color:var(--pri);font-weight:600">All POs →</a></p></div></div></section>
@@ -723,15 +723,20 @@ function vDisc(g){
 // ---------- registers
 function filt(kind){
  const u=ui[kind],q=u.q.trim().toLowerCase(),src=kind==='e1'?E1:E2,st=kind==='e1'?e1s:x=>x.st;
- return src.filter(x=>inScope(x.g)&&(u.g==='all'||x.g===u.g)&&(u.s==='all'||(u.s==='LATE'?(kind==='e1'?st(x)==='NS'&&tgtOf(x)&&tgtOf(x)<TODAY:x.st==='NS'&&x.msp&&x.msp<TODAY):u.s==='DIFF'?(acxOf(x)||{}).m==='Differs':u.s==='NONO'?!x.no:st(x)===u.s))&&(!q||[x.no,x.err,x.t,x.v,x.p6,x.grp,x.sec,x.bl].join(' ').toLowerCase().includes(q)));
+ return src.filter(x=>inScope(x.g)&&(u.g==='all'||x.g===u.g)&&(u.s==='all'||(u.s==='LATE'?(kind==='e1'?st(x)==='NS'&&tgtOf(x)&&tgtOf(x)<TODAY:x.st==='NS'&&x.msp&&x.msp<TODAY):u.s==='DIFF'?(acxOf(x)||{}).m==='Differs':u.s==='NF'?(acxOf(x)||{}).m==='Not found':u.s==='NONO'?!x.no:st(x)===u.s))&&(!q||[x.no,x.err,x.t,x.v,x.p6,x.grp,x.sec,x.bl].join(' ').toLowerCase().includes(q)));
 }
+function acxBox(){const R=runAcx(),u=ui.e1,k=(v,l,n,hot)=>`<button type="button" class="chip ${u.s===v?'on':''}" data-f="s" data-v="${v}" style="height:auto;padding:8px 14px;text-align:start">${hot&&n&&u.s!==v?'<b class="n" style="color:var(--D)">':'<b class="n">'}${nf(n)}</b> ${l}</button>`;
+ return `<div class="card" style="margin-bottom:12px"><div class="sh2" style="margin-bottom:6px"><h3 style="margin:0">Aconex sync</h3><span class="cnt" style="margin:0">${R.date?`Last Aconex file <b class="n">${fd(R.date)}</b> · ${esc(R.file)} · ${nf(R.total)} rows`:'No Aconex file uploaded yet'}</span></div>
+ ${isDC()&&DB?`<form class="f" style="margin:0 0 8px;box-shadow:none;border:0;padding:0" onsubmit="return false"><label class="w">Upload the Aconex export — Documents → Document Register → Export to Excel<input type="file" id="acxfile" accept=".xlsx,.xls,.csv"></label>${ACXMSG?`<div class="w cnt" style="margin:0">${esc(ACXMSG)}</div>`:''}</form>`:''}
+ ${R.date?`<div class="chips" style="margin:0;flex-wrap:wrap">${k('DIFF','differ from Aconex (code or revision)',R.diff.length,1)}${k('NF','submitted in the log, not found on Aconex',R.nf.length,1)}<a class="chip" href="#sync" style="height:auto;padding:8px 14px;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:inherit"><b class="n">${nf(R.onlyA.length)}</b> on Aconex, not in the log →</a><span class="chip" style="height:auto;padding:8px 14px"><b class="n">${nf(R.same)}</b> same</span></div>`:'<p class="cnt" style="margin:0">After the upload, every drawing is compared with Aconex by document number, revision and code.</p>'}</div>`}
 function vLog(kind){
  const u=ui[kind],src=(kind==='e1'?E1:E2).filter(x=>inScope(x.g)),gs=[...new Set(src.map(x=>x.g))],ss=['NS','UR','A','B','C','D'],r=filt(kind);
  const chip=(f,v,l)=>`<button type="button" class="chip ${u[f]===v?'on':''}" data-f="${f}" data-v="${v}">${l}</button>`;
  return `${liveBanner(kind)}<section class="sec"><div class="sh2"><h2>${kind==='e1'?'Shop drawings — E1':'Material submittals — E2'}</h2><div class="act" style="margin:0">${canEditLog()&&LIVE[kind]&&DB?`<button type="button" class="btn sm" data-new="${kind}">+ ${kind==='e1'?'New drawing':'New material'}</button>`:''}${exportBtns(kind)}</div></div><p class="lead">${kind==='e1'?'Tap a drawing for its full revision history.':'Tap a material for its submittal, approval, PO and delivery dates.'}${myDisc()&&!isDC()?' Showing your disciplines only.':''}</p>
+ ${kind==='e1'&&ACX_ON?acxBox():''}
  <div class="bar"><input type="search" id="q" value="${esc(u.q)}" placeholder="Search number, title, vendor or package…" aria-label="Search"></div>
  <div class="chips">${chip('g','all','All')}${gs.map(g=>chip('g',g,esc(gName(g)))).join('')}</div>
- <div class="chips">${chip('s','all','All')}${ss.map(s=>chip('s',s,s+' · '+STN[s])).join('')}${chip('s','LATE','⚠ Late')}${kind==='e1'?(ACX_ON?chip('s','DIFF','≠ Differs from Aconex'):'')+chip('s','NONO','Missing number'):''}</div>
+ <div class="chips">${chip('s','all','All')}${ss.map(s=>chip('s',s,s+' · '+STN[s])).join('')}${chip('s','LATE','⚠ Late')}${kind==='e1'?(ACX_ON?chip('s','DIFF','≠ Differs from Aconex')+chip('s','NF','Not found on Aconex'):'')+chip('s','NONO','Missing number'):''}</div>
  <p class="cnt">Showing <span class="n">${nf(Math.min(u.n,r.length))}</span> of <span class="n">${nf(r.length)}</span></p>
  <div class="list">${r.slice(0,u.n).map(x=>kind==='e1'?rowE1(x):rowE2(x)).join('')||'<p class="cnt" style="padding:12px 0">Nothing matches.</p>'}</div>
  ${r.length>u.n?`<button class="more" type="button" id="more">Show more</button>`:''}</section>`;
@@ -1364,6 +1369,7 @@ M.addEventListener('click',e=>{
  if(b=g('[data-seedteam]')){if(!isMgr()||COL.people.length)return;b.disabled=true;Promise.resolve([{"id":"mgr","n":"Ahmed Hassan","title":"Technical Office Manager","role":"Manager","d":[],"order":1},{"id":"muqet","n":"Eng. Muqet","title":"Civil & Architectural","role":"Engineer","d":["Civil","Architectural","Staircase","External","Utilities"],"order":2},{"id":"sanad","n":"Eng. Sanad","title":"Mechanical","role":"Engineer","d":["Mechanical"],"order":3},{"id":"amr","n":"Eng. Amr Hussein","title":"Electrical","role":"Engineer","d":["Electrical"],"order":4},{"id":"abdullah","n":"Eng. Abdullah Al Qasem","title":"ICT","role":"Engineer","d":["ICT"],"order":5},{"id":"mousa","n":"Eng. Mousa","title":"Document control","role":"Document Control","d":[],"order":6},{"id":"mussab","n":"Mr. Mussab","title":"Procurement","role":"Procurement","d":[],"order":7},{"id":"waleed","n":"Eng. Waleed Fadl","title":"Egypt — MEP shop drawings","role":"Back-office","d":["Mechanical","Electrical","ICT"],"order":8},{"id":"mostafa","n":"Eng. Mostafa Taha","title":"Egypt — Civil & Arch. shop drawings","role":"Back-office","d":["Civil","Architectural"],"order":9}]).then(T=>bulk('people',T,[],'Adding team')).then(()=>{audit('Team added','9 people','','');render()}).catch(()=>flash('Could not add the team.'));return}
  if(b=g('[data-mklogin]')){const q=person(b.dataset.mklogin);if(!q||!q.email||!isMgr())return;const em=q.email.trim().toLowerCase();b.disabled=true;b.textContent='Working…';
   mkLogin(q).then(render);return}
+ if(b=g('[data-acxf]')){ui.e1.s=b.dataset.acxf;ui.e1.g='all';ui.e1.q='';ui.e1.n=40;if(location.hash==='#e1'){e.preventDefault();flip=true;render();scrollTo(0,0)}return}
  if(b=g('[data-padd]')){personDlg(null);return}
  if(b=g('[data-pedit]')){personDlg(b.dataset.pedit);return}
  if(b=g('[data-guest]')){guestOK=true;flip=true;render();return}
