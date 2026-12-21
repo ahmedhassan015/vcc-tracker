@@ -30,7 +30,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
 :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .scroll{overflow-x:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-@media(max-width:759px){.chatg{grid-template-columns:minmax(0,1fr)!important}.chatg:not(.open)>.thr{display:none}.chatg.open>.lst{display:none}}.mback{display:none}@media(max-width:759px){.mback{display:inline-flex}}html{overflow-x:hidden}body{max-width:100vw}main{overflow-wrap:anywhere}main .n,main .tag,main th{overflow-wrap:normal}</style>
+@media(max-width:759px){.chatg{grid-template-columns:minmax(0,1fr)!important}.chatg:not(.open)>.thr{display:none}.chatg.open>.lst{display:none}}.mback{display:none}@media(max-width:759px){.mback{display:inline-flex}}html{overflow-x:hidden}body{max-width:100vw}main{overflow-wrap:anywhere}main .n,main .tag,main th{overflow-wrap:normal}.bell i{position:absolute;bottom:7px;inset-inline-end:6px;width:11px;height:11px;border-radius:50%;background:#31c463;border:2px solid #702020}.bell i.warn{background:#f5b301}.bell i.bad{background:#e53935}.bell i.ok{animation:pulse2 2.4s infinite}@keyframes pulse2{0%{box-shadow:0 0 0 0 rgba(49,196,99,.7)}70%{box-shadow:0 0 0 7px rgba(49,196,99,0)}100%{box-shadow:0 0 0 0 rgba(49,196,99,0)}}@media(max-width:420px){.bell{width:36px}}@media(max-width:520px){.hd{gap:8px}.ttl b{font-size:14.5px;line-height:1.2}.ttl span{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.bell{width:34px}}</style>
 </head>
 <body>
 <style>
@@ -42,7 +42,7 @@ header{position:sticky;top:0;z-index:5;background:#702020;color:#fff;padding:8px
 .bell{position:relative;color:#fff;display:grid;place-items:center;width:42px;height:42px;border-radius:10px}.bell svg{width:22px;height:22px}.bell b{position:absolute;top:2px;inset-inline-end:0;background:var(--brand);color:#3a1a00;font:700 10.5px/1 Inter,sans-serif;padding:3px 5px;border-radius:9px;min-width:17px;text-align:center}
 @media(max-width:560px){.who{display:none}}
 </style>
-<header><div class="hd"><div class="logo"><img src="logo.png" alt="Vision Construction"></div><div class="ttl"><b>Technical Office Control Center</b><span id="sub">Civil Defense Building · 811024</span></div><div class="who" id="whoTop"></div><a class="bell" href="#notes" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20a2 2 0 004 0"/></svg><b id="bellN" hidden></b></a></div></header>
+<header><div class="hd"><div class="logo"><img src="logo.png" alt="Vision Construction"></div><div class="ttl"><b>Technical Office Control Center</b><span id="sub">Civil Defense Building · 811024</span></div><div class="who" id="whoTop"></div><a class="bell" id="syncDot" href="#sync" aria-label="Sync status" title="Sync status" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 11a8 8 0 00-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0014.3 4.9L20 16M20 20v-4h-4"/></svg><i></i></a><a class="bell" href="#chat" aria-label="Messages" title="Messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v11H9l-5 4z"/></svg><b id="msgN" hidden></b></a><a class="bell" href="#notes" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20a2 2 0 004 0"/></svg><b id="bellN" hidden></b></a></div></header>
 <style>
 .shell{display:grid;grid-template-columns:minmax(0,1fr);max-width:1440px;margin:auto}
 nav.tabs{position:fixed;bottom:0;inset-inline:0;z-index:6;background:var(--card);border-top:1px solid var(--line);display:flex;overflow-x:auto;padding-bottom:env(safe-area-inset-bottom)}
@@ -132,9 +132,9 @@ dialog#dlg::backdrop{background:rgba(40,10,10,.45)}.dlgIn{padding:18px;overflow:
 <dialog id="dlg" aria-label="Details"><div class="dlgIn"><button type="button" id="dlgX" class="x" aria-label="Close">✕</button><div id="dlgBody"></div></div></dialog>
 <main id="main"><p class="cnt">Loading project data…</p></main>
 </div>
-<script src="config.js?v=1797837288"></script>
-<script src="shim.js?v=1797837288"></script>
-<script src="app.js?v=1797837288"></script>
-<script>/* reload once when a newer version of the site is published */(function(){var V='1797837288';fetch(location.pathname+'?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/app\.js\?v=(\d+)/);if(m&&m[1]!==V&&sessionStorage.getItem('vccV')!==m[1]){sessionStorage.setItem('vccV',m[1]);location.reload()}}).catch(function(){})})();</script>
+<script src="config.js?v=1797838245"></script>
+<script src="shim.js?v=1797838245"></script>
+<script src="app.js?v=1797838245"></script>
+<script>/* reload once when a newer version of the site is published */(function(){var V='1797838245';fetch(location.pathname+'?_='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/app\.js\?v=(\d+)/);if(m&&m[1]!==V&&sessionStorage.getItem('vccV')!==m[1]){sessionStorage.setItem('vccV',m[1]);location.reload()}}).catch(function(){})})();</script>
 </body>
 </html>

@@ -898,7 +898,14 @@ const readTs=()=>{try{return +localStorage.getItem('vcc-read-'+(ME||'x'))||0}cat
 let delAsk=null;
 function delBtn(col,x,small){const me=myPid();if(!(isMgr()||(col==='posts'&&x.by&&x.by===me)))return '';const k=col+':'+x.id,on=delAsk===k;return `<button type="button" data-del2="${esc(k)}" style="${small?'height:26px;padding:0 8px;font-size:12px;':''}border:1px solid var(--line);border-radius:8px;background:${on?'var(--D)':'var(--card)'};color:${on?'#fff':'var(--mut)'}">${on?'Confirm delete':'Delete'}</button>`}
 async function softDel(col,id){const x=COL[col].find(y=>y.id===id);if(!x)return;await save(col,{...x,deleted:true,delBy:myPid()||'',delTs:Date.now()});audit((col==='posts'?'Post':'Notification')+' deleted',String(x.item||x.id),String(x.text||'').slice(0,120),'')}
-function bell(){const b=$('#bellN');if(!b)return;const rt=readTs(),n=COL.notes.filter(x=>x.ts>rt&&!x.deleted).length;b.textContent=n>99?'99+':n;b.hidden=!n}
+function bell(){try{hdrIcons()}catch(e){}const b=$('#bellN');if(!b)return;const rt=readTs(),n=COL.notes.filter(x=>x.ts>rt&&!x.deleted).length;b.textContent=n>99?'99+':n;b.hidden=!n}
+setInterval(()=>{try{hdrIcons()}catch(e){}},30000);
+// header: unread messages and the OneDrive sync light (green = synced in the last hour, amber = late, red = problem)
+function hdrIcons(){const m=$('#msgN');if(m){const n=canSee('chat')?unreadAll():0;m.textContent=n>99?'99+':n;m.hidden=!n}
+ const d=$('#syncDot');if(!d)return;const s=COL.settings.find(x=>x.id==='autosync');if(!s){d.hidden=true;return}d.hidden=false;
+ const mins=(Date.now()-(s.lastOk||0))/6e4,err=!(s.e1||{}).ok||!(s.e2||{}).ok,run=(Date.now()-(s.lastRun||0))/6e4;
+ const st=err?'bad':(mins>75||run>75)?'warn':'ok',ago=m=>m<1?'just now':m<60?Math.round(m)+' min ago':Math.round(m/60)+' h ago';
+ d.querySelector('i').className=st;d.title=st==='ok'?'Synced with OneDrive '+ago(mins):st==='warn'?'Last sync '+ago(mins)+' — late':'Sync problem — tap to see';d.setAttribute('aria-label',d.title)}
 function vNotes(){
  const rt=readTs(),ks=['all','late','rfi','just','order','sync'],a=COL.notes.filter(n=>!n.deleted).sort((x,y)=>y.ts-x.ts).filter(n=>nFilter==='all'||n.kind===nFilter).slice(0,200);
  setTimeout(()=>{try{localStorage.setItem('vcc-read-'+(ME||'x'),Date.now())}catch(e){}bell()},1500);
