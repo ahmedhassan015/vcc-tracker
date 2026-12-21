@@ -104,7 +104,7 @@ const AR={
 "more than a week ago":"من أكتر من أسبوع",
 "Backup: packing…":"النسخة: بيتجمّع…",
 "Could not make the backup — check your connection and try again.":"النسخة ماتعملتش — اتأكد من النت وجرّب تاني.",
-'lat':'تأخير','jus':'تبرير','syn':'مزامنة','chg':'تعديل','ord':'أمر','aco':'Aconex','To put the app on your home screen: in Chrome tap ⋮ →':'عشان تحط الأبلكيشن على الشاشة الرئيسية: في Chrome دوس ⋮ ←','). On iPhone: Share →':'). على الآيفون: مشاركة ←','Add your own email templates in':'ضيف قوالب الإيميل بتاعتك من',', then use them here for anyone on the team.':'، وبعدين استخدمها هنا لأي حد في الفريق.'
+'Showing the whole history.':'بيعرض التاريخ كله.','Loading the older records…':'بحمّل السجلات القديمة…','Only the last 60 days are loaded, to keep the app fast and inside the free plan.':'بيتحمّل آخر 60 يوم بس، عشان الأبلكيشن يفضل سريع وجوه الخطة المجانية.','lat':'تأخير','jus':'تبرير','syn':'مزامنة','chg':'تعديل','ord':'أمر','aco':'Aconex','To put the app on your home screen: in Chrome tap ⋮ →':'عشان تحط الأبلكيشن على الشاشة الرئيسية: في Chrome دوس ⋮ ←','). On iPhone: Share →':'). على الآيفون: مشاركة ←','Add your own email templates in':'ضيف قوالب الإيميل بتاعتك من',', then use them here for anyone on the team.':'، وبعدين استخدمها هنا لأي حد في الفريق.'
 };
 // dynamic text: numbers, times, counts
 const PAT=[
@@ -126,7 +126,7 @@ const PAT=[
 [/^(E1|E2) auto-sync stopped: (.+)$/s,'$1 المزامنة التلقائية وقفت: $2'],[/^(\d+) approved app change\(s\) in (E1|E2) are not in the Excel log yet — Document Control, please update Excel\.$/,'$1 تعديل معتمد في $2 لسه مش في لوج الإكسيل — مراقبة المستندات، من فضلك حدّثوا الإكسيل.'],
 [/^PO needed: (\d+) approved materials have no PO number\. Procurement please add the PO numbers\.$/,'محتاج PO: $1 مادة معتمدة ملهاش رقم PO. المشتريات من فضلكم ضيفوا أرقام PO.'],
 [/^Showing (\d+) of (\d+)$/,'عرض $1 من $2'],[/^⬇ Export (E1|E2) to Excel$/,'⬇ تصدير $1 للإكسيل'],[/^Compare with the summary sheets as uploaded(.*)$/,'المقارنة مع شيتات الملخص كما اترفعت$1'],[/^Workbook PO summary \((.+)\):$/,'ملخص PO في الإكسيل ($1):'],
-[/^· cc (.+)$/,'· نسخة لـ $1'],[/^Backup saved — (.+) records, (\d+) Excel logs, (\d+) attachments\.$/,'النسخة اتحفظت — $1 سجل، $2 ملف إكسيل، $3 مرفق.'],[/^Backup: reading (.+) \((\d+)\/(\d+)\)…$/,'النسخة: بقرا $1 ($2/$3)…'],[/^· (\d[\d,]*) records · (\d[\d,]*) attachments$/,'· $1 سجل · $2 مرفق'],
+[/^· cc (.+)$/,'· نسخة لـ $1'],[/^⬇ Load older \(before (.+)\)$/,'⬇ تحميل الأقدم (قبل $1)'],[/^Backup saved — (.+) records, (\d+) Excel logs, (\d+) attachments\.$/,'النسخة اتحفظت — $1 سجل، $2 ملف إكسيل، $3 مرفق.'],[/^Backup: reading (.+) \((\d+)\/(\d+)\)…$/,'النسخة: بقرا $1 ($2/$3)…'],[/^· (\d[\d,]*) records · (\d[\d,]*) attachments$/,'· $1 سجل · $2 مرفق'],
 [/^(E1|E2) — (\d+) rows · last run: (\d+) new, (\d+) changed, (\d+) removed(.*)$/,'$1 — $2 صف · آخر تشغيل: $3 جديد، $4 متغيّر، $5 اتشال$6'],[/^· last good sync (.+)\.$/,(m,a)=>'· آخر مزامنة ناجحة '+(TR(a)||a)+'.'],[/^before Rev (\d+)$/,'قبل مراجعة $1'],[/^PO actual: (.*)$/s,'PO فعلي: $1'],
 [/^(\d{1,2} [A-Z][a-z]{2},? \d\d:\d\d)$/,'\u2066$1\u2069']
 ];

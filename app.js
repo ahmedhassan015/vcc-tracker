@@ -139,7 +139,7 @@ function save(c,d){if(VIEWAS){flash('Viewing as someone else — nothing is save
 function del(c,id){if(VIEWAS){flash('Viewing as someone else — nothing is deleted.');return Promise.resolve()}if(DB){return DB.collection(c).doc(id).delete().catch(()=>{})}COL[c]=COL[c].filter(x=>x.id!==id);render();return Promise.resolve()}
 function audit(action,item,oldV,newV,src){save('audit',{id:'au'+uid(),who:myPid()||'',src:src||'app',action,item:item||'',old:oldV==null?'':String(oldV).slice(0,200),nw:newV==null?'':String(newV).slice(0,200),ts:Date.now()})}
 // to: list of person ids and/or 'mgr' (manager and deputies), 'log' (Document Control), 'disc' (people of discipline g), 'all'
-function note(id,kind,text,item,to,g){if(COL.notes.some(n=>n.id===id))return;const T=to==null?['mgr']:Array.isArray(to)?to.filter(Boolean):[to];save('notes',{id,kind,text:String(text).slice(0,400),item:item||'',ts:Date.now(),to:T,...(g?{g}:{})})}
+function note(id,kind,text,item,to,g){if(COL.notes.some(n=>n.id===id))return;const T=to==null?['mgr']:Array.isArray(to)?to.filter(Boolean):[to];const w=()=>save('notes',{id,kind,text:String(text).slice(0,400),item:item||'',ts:Date.now(),to:T,...(g?{g}:{})});if(HOSTED&&isMgr()&&!HIST.notes&&DB)rexists('notes',id).then(x=>{if(!x)w()});else w()}
 
 function noteFor(n){if(isMgr())return true;const T=n.to==null?['mgr']:Array.isArray(n.to)?n.to:[n.to],me=myPid();
  return (me&&T.includes(me))||T.includes('all')||(T.includes('log')&&canEditLog())||(T.includes('mgr')&&hasDuty('sys'))||(T.includes('disc')&&n.g&&scopedMe()&&inScope(n.g))}
@@ -557,7 +557,7 @@ function autoEvents(){
  if(!isMgr()||!READY||!DB||!(colLive.posts&&colLive.notes&&colLive.people))return;
  const LI=lateItems(),np=noPOitems(),sig=LI.map(l=>l.key).join()+np.length+COL.people.length;if(sig===autoSig)return;autoSig=sig;
  LI.forEach(l=>{if(l.owner&&l.late>=2&&!justOf(l.key))note('nj48-'+sid(l.key),'just',`No justification yet for ${l.key} — ${l.title}: ${l.late} days late. Please add the reason and your new date on the Justifications page.`,l.key,[l.owner,'mgr'],l.g)});
- LI.forEach(l=>{const id='late-'+sid(l.key),ex=COL.posts.find(p=>p.id===id);if(ex&&l.owner&&ex.owner!==l.owner)save('posts',{...ex,owner:l.owner,text:`Late: ${l.key} — ${l.title}. Owner ${pName(l.owner)}, target ${fd(l.target)}.`});if(!ex)save('posts',{id,kind:'auto',item:l.key,text:`Late: ${l.key} — ${l.title}. Owner ${pName(l.owner)}, target ${fd(l.target)}.`,by:'system',owner:l.owner,target:l.target,ts:Date.now()});note('n'+id,'late',`${l.key} is late (target ${fd(l.target)})`,l.key,['mgr',l.owner],l.g)});
+ LI.forEach(l=>{const id='late-'+sid(l.key),ex=COL.posts.find(p=>p.id===id);if(ex&&l.owner&&ex.owner!==l.owner)save('posts',{...ex,owner:l.owner,text:`Late: ${l.key} — ${l.title}. Owner ${pName(l.owner)}, target ${fd(l.target)}.`});if(!ex){const w=()=>save('posts',{id,kind:'auto',item:l.key,text:`Late: ${l.key} — ${l.title}. Owner ${pName(l.owner)}, target ${fd(l.target)}.`,by:'system',owner:l.owner,target:l.target,ts:Date.now()});if(HOSTED&&!HIST.posts)rexists('posts',id).then(x=>{if(!x)w()});else w()}note('n'+id,'late',`${l.key} is late (target ${fd(l.target)})`,l.key,['mgr',l.owner],l.g)});
  if(XER){const pl=planLate();if(pl.length)note('plan-'+TODAY+'-'+pl.length,'late',`${pl.length} P6 activities are late against the baseline (${pl.filter(r=>r.st==='Overdue').length} overdue)`)}
  const old=COL.posts.find(p=>p.id==='po-needed');
  if(np.length&&!(old&&old.deleted)&&(!old||old.count!==np.length))save('posts',{id:'po-needed',kind:'auto',text:`PO needed: ${np.length} approved materials have no PO number. ${procId()?pName(procId())+' (procurement)':'Procurement'} please add the PO numbers.`,by:'system',owner:procId(),count:np.length,ts:old?old.ts:Date.now()});
@@ -944,7 +944,7 @@ function vIssues(){
   ${me?`<form class="rpf" data-parent="${esc(p.id)}"><input name="text" maxlength="600" placeholder="Reply… use @Name or a drawing number" required><button class="btn sm" type="submit">Reply</button></form>`:''}</div>`};
  return `<section class="sec"><h2>Issues</h2><p class="lead">One group chat for the team. Delays are posted automatically; the owner justifies from the post. Type @Name to mention someone, or a drawing number to link it.</p>${dbNote()}${whoAmI()}
  ${me?`${isMgr()?`<form class="f" id="pf"><label class="w">New post<textarea name="text" maxlength="1500" required placeholder="e.g. @Amr please resubmit the C-coded electrical drawings by Thursday"></textarea></label><div class="w chips">${PPL().map(p=>`<button type="button" class="chip" data-mention="${esc(first(p.n))}">@${esc(first(p.n))}</button>`).join('')}</div><div><button class="btn r" type="submit">Post</button></div></form>`:`<div class="msg">Posts come from the manager. You see the ones that mention you or your items, and you can reply to them — the manager is told.</div>`}`:''}
- <div class="grid" style="gap:12px">${roots.map(P).join('')||'<div class="card"><p class="cnt">No posts yet. Late items will appear here automatically once the manager opens the page.</p></div>'}</div></section>`;
+ <div class="grid" style="gap:12px">${roots.map(P).join('')||'<div class="card"><p class="cnt">No posts yet. Late items will appear here automatically once the manager opens the page.</p></div>'}</div>${olderBtn('posts')}</section>`;
 }
 // ---------- justifications
 const REASONS=['Waiting for consultant','Waiting for another discipline','Design or scope change','Missing client information','Supplier or material data late','Workload','Other'];
@@ -1044,7 +1044,7 @@ function vNotes(){
  setTimeout(()=>{try{localStorage.setItem('vcc-read-'+(ME||'x'),Date.now())}catch(e){}bell()},1500);
  return `<section class="sec"><h2>Notifications</h2><p class="lead">${isMgr()?'Everything the app sees: items becoming late, justifications, orders, approvals and data refreshes.':'What concerns you and your disciplines: your late items, tasks, RFIs, meetings and replies.'}</p>${dbNote()}
  <div class="sh2"><div class="chips" style="margin:0">${ks.map(k=>`<button type="button" class="chip ${nFilter===k?'on':''}" data-nf="${k}">${k}</button>`).join('')}</div>${isMgr()&&a.length?`<button type="button" class="btn sm" style="background:${delAsk==='notes-all'?'var(--D)':'var(--NS)'};color:${delAsk==='notes-all'?'#fff':'var(--ink)'}" data-delall="1">${delAsk==='notes-all'?'Confirm: delete '+a.length+' notifications':'Delete all shown ('+a.length+')'}</button>`:''}</div>
- <div class="list">${a.map(n=>`<div class="it ${n.ts>rt?'unread':''}"><span class="tag" style="background:var(--${n.kind==='late'||n.kind==='aconex'?'D':n.kind==='just'?'UR':n.kind==='order'?'gold':'pri'})">${esc(n.kind.slice(0,3))}</span><div><div class="t">${refLinks(n.text)}</div><div class="m"><span class="n">${new Date(n.ts).toLocaleString('en-GB')}</span>${delBtn('notes',n,1)}</div></div></div>`).join('')||'<p class="cnt" style="padding:12px 0">None</p>'}</div></section>`;
+ <div class="list">${a.map(n=>`<div class="it ${n.ts>rt?'unread':''}"><span class="tag" style="background:var(--${n.kind==='late'||n.kind==='aconex'?'D':n.kind==='just'?'UR':n.kind==='order'?'gold':'pri'})">${esc(n.kind.slice(0,3))}</span><div><div class="t">${refLinks(n.text)}</div><div class="m"><span class="n">${new Date(n.ts).toLocaleString('en-GB')}</span>${delBtn('notes',n,1)}</div></div></div>`).join('')||'<p class="cnt" style="padding:12px 0">None</p>'}</div>${olderBtn('notes')}</section>`;
 }
 // ---------- sources & sync
 // ---------- changes made in the app: approval by the manager, then kept until the Excel log shows them
@@ -1161,7 +1161,7 @@ function vSettings(){
 function vAudit(){
  const a=COL.audit.slice().sort((x,y)=>y.ts-x.ts).slice(0,300);
  return `<section class="sec"><h2>Audit log</h2><p class="lead">Every change with who, source, old value, new value and time. There is no edit or delete for these rows in the app.</p>${dbNote()}
- <div class="scroll card"><table class="t"><thead><tr><th>Time</th><th>Who</th><th>Source</th><th>Action</th><th>Item</th><th>Old</th><th>New</th></tr></thead><tbody>${a.map(r=>`<tr><td class="n" style="white-space:nowrap">${new Date(r.ts).toLocaleString('en-GB')}</td><td>${esc(pName(r.who))}</td><td>${esc(r.src)}</td><td>${esc(r.action)}</td><td><code>${esc(r.item)}</code></td><td>${esc(r.old)}</td><td>${esc(r.nw)}</td></tr>`).join('')||'<tr><td colspan="7" class="cnt">None</td></tr>'}</tbody></table></div></section>`;
+ <div class="scroll card"><table class="t"><thead><tr><th>Time</th><th>Who</th><th>Source</th><th>Action</th><th>Item</th><th>Old</th><th>New</th></tr></thead><tbody>${a.map(r=>`<tr><td class="n" style="white-space:nowrap">${new Date(r.ts).toLocaleString('en-GB')}</td><td>${esc(pName(r.who))}</td><td>${esc(r.src)}</td><td>${esc(r.action)}</td><td><code>${esc(r.item)}</code></td><td>${esc(r.old)}</td><td>${esc(r.nw)}</td></tr>`).join('')||'<tr><td colspan="7" class="cnt">None</td></tr>'}</tbody></table></div>${olderBtn('audit')}</section>`;
 }
 function vMore(){return `<section class="sec"><h2>More</h2><div class="dg">${Object.keys(ROUTES).filter(k=>!PRIM.includes(k)&&k!=='more'&&canSee(k)).map(x=>`<a class="dc" href="#${x}"><h3>${ROUTES[x][0]}</h3></a>`).join('')}</div>
  ${HOSTED?`<div class="act" style="margin-top:18px;gap:10px">${window.VCC_INSTALL?'<button type="button" class="btn r" data-install="1">📲 Install on this phone</button>':''}<button type="button" class="btn sm" style="background:var(--NS);color:var(--ink);height:44px" data-signout="1">Sign out</button></div>${window.VCC_INSTALL?'':'<p class="cnt">To put the app on your home screen: in Chrome tap ⋮ → <b>Add to Home screen</b> (or <b>Install app</b>). On iPhone: Share → <b>Add to Home Screen</b>.</p>'}`:''}</section>`}
@@ -1729,6 +1729,7 @@ M.addEventListener('click',e=>{
  if(b=g('[data-oack]')){setOrder(b.dataset.oack,'ack');return}
  if(b=g('[data-odone]')){setOrder(b.dataset.odone,'done');return}
  if(g('[data-syncnow]')){syncNow();return}
+ if(b=g('[data-older]')){loadOlder(b.dataset.older);return}
  if(g('[data-bkdl]')){backupDownload();return}
  if(g('[data-ghdel]')){if(confirm('Remove the GitHub key? The Sync now button stops working until a new key is added.')){DB.collection('secrets').doc('gh').delete().catch(()=>{});save('settings',{id:'ghkey',set:false,on:TODAY,by:myPid()||''});flash('Key removed.')}return}
  if(b=g('[data-c2clear]')){const id=b.dataset.c2clear,T=C2.th[id];if(!T)return;if(!confirm('Clear this chat? The messages so far are hidden for you only — the other person still sees them.'))return;DB.collection('chats').doc(id).set({...T,h:{...(T.h||{}),[MY_EM()]:Date.now()}}).then(()=>flash('Chat cleared.')).catch(()=>flash('Could not clear the chat.'));return}
@@ -1832,6 +1833,13 @@ $('#dlg').addEventListener('submit',e=>{e.preventDefault();const F=e.target;
 
 // ---------- boot
 let restRefresh=null;
+// to keep the daily free reads low, managers load the last 60 days of notifications, audit log and Issues; older ones on request
+const HIST_DAYS=60,HIST_COLS=['notes','audit','posts'],HIST={};
+function loadOlder(c){if(!HIST_COLS.includes(c)||HIST[c])return;HIST[c]=true;flash('Loading the older records…');if(restRefresh)restRefresh()}
+function olderBtn(c){if(!HOSTED||!isMgr()||!HIST_COLS.includes(c))return '';return HIST[c]?'<p class="cnt" style="margin:12px 0 0">Showing the whole history.</p>':`<div style="margin:14px 0 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-older="${c}">⬇ Load older (before ${fd(addDays(TODAY,-HIST_DAYS))})</button><span class="cnt">Only the last ${HIST_DAYS} days are loaded, to keep the app fast and inside the free plan.</span></div>`}
+// an item older than 60 days is not loaded: ask the server before writing a notification or post again with the same id
+const SEEN=new Set();
+async function rexists(c,id){if(SEEN.has(c+'/'+id))return true;try{const d=await DB.collection(c).doc(id).get();if(d.exists){SEEN.add(c+'/'+id);return true}}catch(e){}return false}
 async function initDb(){
  const tm=setTimeout(()=>{if(dbState==='loading'){dbState='off';render()}},10000);
  try{const c=await window.claude?.use('db');if(!c){clearTimeout(tm);dbState='off';render();return}DB=c;
@@ -1839,11 +1847,11 @@ async function initDb(){
   // the manager loads everything; everyone else asks only for what the rules let them read
   const RESTR=['notes','posts','tasks','updates','actions','just','rfi','chg','members','audit'];
   COLS.forEach(name=>{if(HOSTED&&RESTR.includes(name))return;DB.collection(name).onSnapshot(s=>onCol(name,s.docs,!(s.metadata&&s.metadata.fromCache)),()=>{})});
-  if(HOSTED){let sig='',un=[],rec=null,em='',own=false;
+  if(HOSTED){let sig='',un=[],rec=null,em='',own=false;const cut=Date.now()-HIST_DAYS*864e5;
    const sub=()=>{const full=own||(rec&&(rec.v?rec.mgr:isMgr()));const pid=rec&&rec.v?rec.pid||'':(rec&&rec.pid)||myPid()||'',sec=rec&&rec.v?rec:(person(pid)?secOf(person(pid)):{});
-    const s2=[full,pid,sec.all,sec.log,JSON.stringify(sec.d||[])].join('|');if(s2===sig)return;sig=s2;un.forEach(f=>{try{f()}catch(e){}});un=[];
+    const s2=[full,pid,sec.all,sec.log,JSON.stringify(sec.d||[]),JSON.stringify(HIST)].join('|');if(s2===sig)return;sig=s2;un.forEach(f=>{try{f()}catch(e){}});un=[];
     RESTR.forEach(name=>{let sp=[];
-     if(full)sp=[null];else if(pid){if(['notes','posts','tasks','just'].includes(name))sp=[['rc','array-contains',pid]];else if(name==='updates'||name==='actions')sp=[['who','==',pid]];else if(name==='rfi')sp=sec.all?[null]:[['rc','array-contains',pid]].concat((sec.d||[]).length?[['g','in',sec.d.slice(0,30)]]:[]);else if(name==='chg')sp=sec.log?[null]:[['by','==',pid]]}
+     if(full)sp=HIST_COLS.includes(name)&&!HIST[name]?[['ts','>=',cut]]:[null];else if(pid){if(['notes','posts','tasks','just'].includes(name))sp=[['rc','array-contains',pid]];else if(name==='updates'||name==='actions')sp=[['who','==',pid]];else if(name==='rfi')sp=sec.all?[null]:[['rc','array-contains',pid]].concat((sec.d||[]).length?[['g','in',sec.d.slice(0,30)]]:[]);else if(name==='chg')sp=sec.log?[null]:[['by','==',pid]]}
      if(name==='members'&&!full){COL.members=rec?[{...rec,id:em}]:[];colLive.members=true;return}
      if(!sp.length){onCol(name,[],true);return}
      const parts=sp.map(()=>null),done=()=>{if(!parts.every(Boolean))return;const m=new Map();parts.forEach(p=>p.docs.forEach(d=>m.set(d.id,d)));onCol(name,[...m.values()],parts.every(p=>p.live))};
