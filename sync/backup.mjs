@@ -77,4 +77,6 @@ fs.writeFileSync(path.join(OUT, 'README.txt'),
   `site/      the app itself (web pages, sync and backup scripts, security rules) to put it back online anywhere.\n\n` +
   `To restore into Firebase: run sync/restore.mjs with this folder (see the repository).\n`);
 fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify({ day, ts: Date.now(), collections: Object.fromEntries(names.map(n => [n, D[n].length])), excel: xl, attachments: att }));
+const sizes = names.map(n => [n, D[n].length, Buffer.byteLength(JSON.stringify(D[n]))]).sort((a, b) => b[2] - a[2]);
+console.log('size by collection (records, KB): ' + sizes.map(([n, c, b]) => `${n} ${c}/${Math.round(b / 1024)}`).join(' · '));
 console.log(`backup ready: ${names.length} collections, ${docs} records, ${xl} Excel logs, ${att} attachments`);
