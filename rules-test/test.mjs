@@ -36,6 +36,7 @@ await env.withSecurityRulesDisabled(async c => {
   await S('chats/c_' + OWNER + '__sad@x.com', { id: 'c_' + OWNER + '__sad@x.com', e: [OWNER, 'sad@x.com'].sort(), ts: 1, r: {} });
   await S('chats/c_m2@x.com__sad@x.com', { id: 'c_m2@x.com__sad@x.com', e: ['m2@x.com', 'sad@x.com'], ts: 1, r: {} });
   await S('chats/c_m2@x.com__sad@x.com/m/1', { id: '1', from: 'm2@x.com', kind: 'order', st: 'open', text: 'do it', ts: 1 });
+  await S('secrets/gh', { id: 'gh', token: 'github_pat_x' });
   await S('mtgs/mt1', { id: 'mt1', title: 'Coord', st: 'scheduled', att: ['amr'] });
 });
 const as = (uid, email) => env.authenticatedContext(uid, { email }).firestore();
@@ -170,6 +171,16 @@ await t('chat: engineer fakes an old message', W(amr, CAS + '/m/o2', { id: 'o2',
 await t('chat: owner fakes a new message', W(own, 'chats/c_' + OWNER + '__sad@x.com/m/o3', { id: 'o3', from: 'sad@x.com', kind: 'msg', text: 'new', ts: 1900000000000, mig: true }), false);
 await t('chat: person without the Messages page', W(sad, 'chats/c_dc@x.com__sad@x.com', { e: ['dc@x.com', 'sad@x.com'], ts: 1, r: {} }), false);
 await t('chat: stranger', Q(stranger, 'chats', 'e', 'array-contains', 'nobody@x.com'), true, 0);
+
+// ---- GitHub key for "Sync now"
+await t('key: DC reads it', G(dc, 'secrets/gh'), true);
+await t('key: engineer cannot read it', G(amr, 'secrets/gh'), false);
+await t('key: procurement cannot read it', G(pro, 'secrets/gh'), false);
+await t('key: DC cannot change it', W(dc, 'secrets/gh', { id: 'gh', token: 'other' }), false);
+await t('key: manager saves it', W(m2, 'secrets/gh', { id: 'gh', token: 'github_pat_y' }), true);
+await t('sync request: DC', W(dc, 'settings/syncreq', { id: 'syncreq', ts: 1, by: 'dc' }), true);
+await t('sync request: engineer', W(amr, 'settings/syncreq', { id: 'syncreq', ts: 2, by: 'amr' }), false);
+await t('key settings line: DC cannot', W(dc, 'settings/ghkey', { id: 'ghkey', set: false }), false);
 
 // ---- not on the team
 await t('stranger: team list', Q(stranger, 'people'), false);

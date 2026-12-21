@@ -199,9 +199,11 @@ service cloud.firestore {
     match /settings/{id} {
       allow read: if isMember();
       allow write: if isMgr()
-        || (isLog() && id in ['sum_e1', 'sum_e2'])
+        || (isLog() && id in ['sum_e1', 'sum_e2', 'syncreq'])
         || (isLog() && id == 'main' && resource != null && onlyChanges(['planSrc']));
     }
+    // the GitHub key for the "Sync now" button: Document Control and managers use it, only managers change it
+    match /secrets/{id} { allow read: if isLog(); allow write: if isMgr(); }
     match /kpi/{id} { allow read: if isMember(); allow write: if isMgr(); }
     match /xer/{id} { allow read: if isMember(); allow write: if page('plan'); }
 
