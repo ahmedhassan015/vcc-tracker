@@ -1,6 +1,7 @@
 // Firebase project: Civil Defense Tracker
 window.VCC_CONFIG={
   ownerEmail:'ahmedhassan101193@gmail.com',
+  coOwners:['abdelrhman.hassan@vision-cc.com'], // full owner rights, same as ownerEmail
   project:'Civil Defense Building · 811024',
   appUrl:'https://ahmedhassan015.github.io/vcc-tracker/',
   firebase:{

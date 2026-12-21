@@ -6,7 +6,7 @@ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.VCC_
 const CFG=window.VCC_CONFIG||{};
 const SDK='https://www.gstatic.com/firebasejs/10.14.1/';
 let fb=null,auth=null,fs=null,user=null,readyRes;const ready=new Promise(r=>readyRes=r);
-const OWNER=(CFG.ownerEmail||'').toLowerCase();
+const OWNER=(CFG.ownerEmail||'').toLowerCase();const OWNERS=[OWNER].concat((CFG.coOwners||[]).map(e=>String(e).toLowerCase())).filter(Boolean);
 // big collections are packed into a few documents so each page load costs a dozen reads, not a thousand
 const PACKED={e1:12,e2:4};
 const PC={};
@@ -63,7 +63,7 @@ function docRef(r){return {id:r.id,path:r.path,set:d=>fb.store.setDoc(r,clean(d)
 const DB={collection:collectionRef,doc:p=>docRef(fb.store.doc(fs,p))};
 
 const USER={async me(){return {id:user?user.uid:null,email:user?user.email:null,name:user&&user.displayName||'',isOwner:isOwner(),canEdit:isOwner(),avatarUrl:'',color:'#702020'}},async isOwner(){return isOwner()},async id(){return user?user.uid:null},async canEdit(){return isOwner()},async can(){return true},async profiles(ids){const o={};[].concat(ids).forEach(i=>o[i]={id:i,name:'',email:null,isMe:user&&i===user.uid});return o}};
-const isOwner=()=>!!(user&&OWNER&&(user.email||'').toLowerCase()===OWNER);
+const isOwner=()=>!!(user&&OWNERS.includes((user.email||'').toLowerCase()));
 const DOWNLOADS={async save({filename,data}){const blob=data instanceof Blob?data:new Blob([data]);const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);return {status:'saved'}}};
 
 // manager creates a login for a team member; they get an email to set their own password

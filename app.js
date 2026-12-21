@@ -92,17 +92,17 @@ const seesAll=p=>!!p&&(p.allDisc===true||(p.allDisc===undefined&&['Procurement',
 const scopedMe=()=>!(isMgr()||canEditLog()||seesAll(person(myPid())));
 const SCOPED=()=>scopedMe();
 // ---------- server-side security: each person's permission record (members/{email}); only managers can write it, Firebase checks it on every read and write
-const SECV=2,OWNER_EMAIL=String((window.VCC_CONFIG||{}).ownerEmail||'').toLowerCase();
+const SECV=2,OWNER_EMAIL=String((window.VCC_CONFIG||{}).ownerEmail||'').toLowerCase(),OWNERS=[OWNER_EMAIL].concat(((window.VCC_CONFIG||{}).coOwners||[]).map(e=>String(e).toLowerCase())).filter(Boolean);
 const discX=d=>{const a=(d||[]).slice();if(a.includes('Civil'))['Staircase','External','Utilities'].forEach(g=>{if(!a.includes(g))a.push(g)});return a};
 function secOf(p){const mgr=['Manager','Developer'].includes(p.role),du=dutiesOf(p).slice(),log=mgr||du.includes('log'),pg=pagesOf(p)||[];return {pid:p.id,mgr,log,all:mgr||log||seesAll(p),du,d:discX(p.d),pg:pg==='*'?['*']:pg.slice(),v:SECV}}
 const secEq=(a,b)=>['pid','mgr','log','all','v'].every(k=>a[k]===b[k])&&['du','d','pg'].every(k=>JSON.stringify(a[k]||[])===JSON.stringify(b[k]||[]));
 let memBusy=false,memAgain=false,ownFix=false;
 async function syncMembers(){if(!HOSTED||!DB||VIEWAS||!isMgr()||!colLive.people||!colLive.members)return;
- if(IS_OWNER&&OWNER_EMAIL&&!ownFix&&!COL.people.some(p=>lowE(p.email)===OWNER_EMAIL)){const q=person(myPid());if(q&&!lowE(q.email)){ownFix=true;await save('people',{...q,email:OWNER_EMAIL,emailTs:Date.now()});audit('Owner email added to own row',q.n,'',OWNER_EMAIL);return}}if(memBusy){memAgain=true;return}memBusy=true;try{
+ if(IS_OWNER&&MY_EM()&&!ownFix&&!COL.people.some(p=>lowE(p.email)===MY_EM())){const q=person(myPid());if(q&&!lowE(q.email)){ownFix=true;await save('people',{...q,email:MY_EM(),emailTs:Date.now()});audit('Owner email added to own row',q.n,'',MY_EM());return}}if(memBusy){memAgain=true;return}memBusy=true;try{
  const want={};COL.people.slice().sort((a,b)=>(a.emailTs||0)-(b.emailTs||0)||(a.order||0)-(b.order||0)).forEach(p=>{if(!p.id)return;const em=String(p.email||'').trim().toLowerCase();if(em)want[em]=secOf(p)});
  // only logins the manager created get a record — typing an email never opens access by itself
  for(const m of COL.members.slice()){const r=want[m.id];if(r){if(!secEq(m,r))await DB.collection('members').doc(m.id).set({...m,...r,id:m.id,secTs:Date.now()})}
-  else if(m.pid&&m.id!==OWNER_EMAIL){if(!person(m.pid)){await DB.collection('members').doc(m.id).delete();audit('Login removed',m.id,'','person removed from the team')}
+  else if(m.pid&&!OWNERS.includes(m.id)){if(!person(m.pid)){await DB.collection('members').doc(m.id).delete();audit('Login removed',m.id,'','person removed from the team')}
    else{const z={pid:'',mgr:false,log:false,all:false,du:[],d:[],pg:[],v:SECV};if(!secEq(m,z)){await DB.collection('members').doc(m.id).set({...m,...z,id:m.id,was:m.pid,secTs:Date.now()});audit('Login access removed',m.id,'','email no longer on the team list')}}}}
 }catch(e){}finally{memBusy=false;if(memAgain){memAgain=false;setTimeout(syncMembers,500)}}}
 // who may read a notification / post / task / justification / RFI (people ids); the manager sees everything anyway
@@ -1235,7 +1235,7 @@ async function c2Send(pid,m){const id=await c2Ensure(pid);const me=MY_EM(),mid='
 async function c2SetOrder(id,mid,st){const m=(C2.msgs[id]||[]).find(x=>x.id===mid);if(!m)return;try{await DB.collection('chats/'+id+'/m').doc(mid).set({...m,st,[st+'At']:Date.now()})}catch(e){flash('Could not update.')}}
 // the owner's earlier conversations (manager ↔ each person) are copied into the new threads once
 let c2Mig=false;
-async function c2Migrate(){if(c2Mig||!IS_OWNER||VIEWAS||!colLive.people)return;c2Mig=true;const me=MY_EM();
+async function c2Migrate(){if(c2Mig||!IS_OWNER||MY_EM()!==OWNER_EMAIL||VIEWAS||!colLive.people)return;c2Mig=true;const me=MY_EM();
  for(const p of COL.people){if(!p.uid||p.uid===ME)continue;const e=pEmail(p.id);if(!e||e===me)continue;const id=cidOf(e,me);if(C2.th[id]&&C2.th[id].mig)continue;
   try{const q=await DB.collection('dm/'+p.uid+'/m').get(),ms=q.docs.map(d=>({...d.data(),id:d.id}));if(!ms.length)continue;if(!C2.th[id])await c2Ensure(p.id);let last=null;
    for(const m of ms){const nm={...m,from:m.from===ME?me:e,mig:true};delete nm.fu;await DB.collection('chats/'+id+'/m').doc(m.id).set(nm);if(!last||m.ts>last.ts)last=nm}
