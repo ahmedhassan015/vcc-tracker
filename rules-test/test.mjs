@@ -157,6 +157,8 @@ await t('chat: engineer sends an order', W(amr, CAS + '/m/5', { id: '5', from: '
 await t('chat: edit a message', W(amr, CAS + '/m/3', { id: '3', from: 'amr@x.com', kind: 'msg', text: 'changed', ts: 3 }), false);
 await t('chat: delete a message', deleteDoc(doc(amr, CAS + '/m/1')), false);
 await t('chat: mark read', W(amr, CAS, { id: 'c_amr@x.com__sad@x.com', e: ['amr@x.com', 'sad@x.com'], ts: 1, r: { 'amr@x.com': 9 } }), true);
+await t('chat: clear chat for me', W(amr, CAS, { id: 'c_amr@x.com__sad@x.com', e: ['amr@x.com', 'sad@x.com'], ts: 1, r: { 'amr@x.com': 9 }, h: { 'amr@x.com': 10 } }), true);
+await t('chat: clear chat for the other person', W(amr, CAS, { id: 'c_amr@x.com__sad@x.com', e: ['amr@x.com', 'sad@x.com'], ts: 1, r: { 'amr@x.com': 9 }, h: { 'amr@x.com': 10, 'sad@x.com': 10 } }), false);
 await t('chat: add a third person', W(amr, CAS, { id: 'c_amr@x.com__sad@x.com', e: ['amr@x.com', 'dc@x.com'], ts: 1, r: {} }), false);
 await t('chat: start a thread with a teammate', W(amr, 'chats/c_amr@x.com__dc@x.com', { id: 'c_amr@x.com__dc@x.com', e: ['amr@x.com', 'dc@x.com'], ts: 1, r: {} }), true);
 await t('chat: start a thread with the owner', W(amr, 'chats/c_' + OWNER + '__amr@x.com', { e: [OWNER, 'amr@x.com'].sort(), ts: 1, r: {} }), true);

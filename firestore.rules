@@ -71,8 +71,10 @@ service cloud.firestore {
         && teamEmail(request.resource.data.e[0]) && teamEmail(request.resource.data.e[1]);
       allow update: if signedIn() && em() in resource.data.e
         && request.resource.data.e == resource.data.e
-        && onlyChanges(['r', 'last', 'ts', 'mig'])
-        && (!('mig' in changes()) || isOwner());
+        && onlyChanges(['r', 'last', 'ts', 'mig', 'h'])
+        && (!('mig' in changes()) || isOwner())
+        // each person can only clear the chat for themselves
+        && request.resource.data.get('h', {}).diff(resource.data.get('h', {})).affectedKeys().hasOnly([em()]);
       allow delete: if false;
       match /m/{id} {
         allow read: if signedIn() && em() in parts();
