@@ -20,14 +20,14 @@ const GN={Civil:'Civil / Structural',Architectural:'Architectural',Mechanical:'M
 const gName=g=>GN[g]||g;
 const DISC=['Civil','Architectural','Mechanical','Electrical','ICT'];
 const ALLG=['Civil','Architectural','Mechanical','Electrical','ICT','Staircase','External','Utilities'];
-const ROLES=['Manager','Document Control','Engineer','Site Engineer','Quantity Surveyor','Certificates','Procurement','Planning','Back-office','Viewer'];
+const ROLES=['Manager','Developer','Document Control','Engineer','Site Engineer','Quantity Surveyor','Certificates','Procurement','Planning','Back-office','Viewer'];
 const ROLEDUTY={'Site Engineer':['ir'],'Quantity Surveyor':['tko'],'Certificates':['cert'],'Document Control':['ir','log']};
 const tag=s=>`<span class="tag ${s}" style="background:var(--${s})">${esc(s)}</span>`;
 const legend=ks=>'<div class="leg">'+ks.map(k=>`<span><i style="background:var(--${k[0]})"></i>${k[1]}</span>`).join('')+'</div>';
 
 // ---------- state
 let E1=[],E2=[],ROWD={e1:'2026-12-07',e2:'2026-12-07'},SRC='Bundled copy of E1/E2 (07-12-2026 "With Actual")';
-let DB=null,dbState='loading',ME=null,MYEMAIL=null,IS_OWNER=false,READY=false;
+let DB=null,dbState='loading',ME=null,MYEMAIL=null,IS_OWNER=false,READY=false,VIEWAS=null,REAL_OWNER=false,REAL_PID=null;
 const COLS=['people','posts','just','notes','audit','settings','nummap','mails','targets','tasks','updates','actions','kpi','e1','e2','rfi','xer','boq','ir','tko','cert','acx','chg'].concat(window.VCC_HOST?['members']:[]);
 const COL={acx:[]};COLS.forEach(c=>COL[c]=[]);const colLive={};
 const ui={e1:{q:'',g:'all',s:'all',n:40},e2:{q:'',g:'all',s:'all',n:40}};
@@ -45,7 +45,7 @@ const pName=id=>id==='system'?'System':(person(id)||{}).n||'—';
 const short=n=>(n||'').replace(/^(Eng\.|Mr\.|Ms\.)\s*/,'');
 const first=n=>short(n).split(' ')[0];
 const SET=()=>COL.settings.find(s=>s.id==='main')||{};
-function myPid(){if(!ME&&!MYEMAIL)return null;const m=COL.people.find(p=>p.uid&&p.uid===ME)||(MYEMAIL?COL.people.find(p=>p.email&&p.email.toLowerCase()===MYEMAIL.toLowerCase()&&!p.uid):null);if(m)return m.id;if(IS_OWNER){const g=COL.people.find(p=>p.role==='Manager'&&!p.uid);return g?g.id:null}return null}
+function myPid(){if(VIEWAS)return VIEWAS;if(!ME&&!MYEMAIL)return null;const m=COL.people.find(p=>p.uid&&p.uid===ME)||(MYEMAIL?COL.people.find(p=>p.email&&p.email.toLowerCase()===MYEMAIL.toLowerCase()&&!p.uid):null);if(m)return m.id;if(IS_OWNER){const g=COL.people.find(p=>p.role==='Manager'&&!p.uid);return g?g.id:null}return null}
 // ---------- contact (WhatsApp / email)
 const waNum=m=>String(m||'').replace(/[^0-9]/g,'').replace(/^00/,'');
 function contactBtns(pid,subj,text){const p=person(pid);if(!p)return '';const w=waNum(p.mobile),out=[];
@@ -55,7 +55,10 @@ function contactBtns(pid,subj,text){const p=person(pid);if(!p)return '';const w=
  return `<span class="act" style="margin:0;display:inline-flex">${out.join('')}</span>`}
 function lateMsg(l){const nm=first(pName(l.owner));return {s:`Late: ${l.key} ${l.title}`,t:`Dear ${nm},\n\n${l.key} — ${l.title} was due for submission on ${fd(l.target)} and is now ${l.late} days late.\nPlease submit it, or add your reason and new date on the Justifications page of the Control Center.\n\nRegards,\n${(mgrP()||{}).n||'Technical Office'}`}}
 function myRole(){const p=person(myPid());if(p&&p.role)return p.role;return IS_OWNER?'Manager':'Viewer'}
-const isMgr=()=>IS_OWNER||myRole()==='Manager';
+const isMgr=()=>IS_OWNER||myRole()==='Manager'||myRole()==='Developer';
+// the real signed-in user may test the app as someone else; nothing can be saved while doing that
+const canViewAs=()=>(VIEWAS?REAL_OWNER||(person(REAL_PID)||{}).role==='Developer':IS_OWNER||myRole()==='Developer');
+function viewAs(pid){if(pid){if(!canViewAs())return;if(!VIEWAS){REAL_OWNER=IS_OWNER;REAL_PID=myPid()}VIEWAS=pid;IS_OWNER=false}else if(VIEWAS){VIEWAS=null;IS_OWNER=REAL_OWNER}scopeSig='';flip=true;location.hash='dash';render();scrollTo(0,0)}
 const isDC=()=>isMgr()||myRole()==='Document Control';
 const myDisc=()=>{const p=person(myPid());return p&&p.d&&p.d.length?p.d:null};
 const ownerOf=g=>{const gg=g==='Utilities'||g==='External'||g==='Staircase'?[g,'Civil']:[g];for(const k of gg){const p=COL.people.find(p=>p.role==='Engineer'&&(p.d||[]).includes(k));if(p)return p.id}const m=COL.people.find(p=>p.role==='Manager');return m?m.id:''};
@@ -68,6 +71,7 @@ const ownerP=()=>{const oe=String(((window.VCC_CONFIG||{}).ownerEmail)||'').toLo
 // what each role may open
 const ACCESS={
  Manager:'*',
+ Developer:'*',
  'Document Control':'*',
  Engineer:['dash','chat','rfi','issues','e1','e2','just','meet','tasks','updates','notes','disc','settings'],
  'Back-office':['dash','chat','rfi','issues','e1','e2','tasks','updates','notes','disc','settings'],
@@ -90,8 +94,8 @@ function scopeLogs(force){const sig=[myPid(),myRole(),(myDisc()||[]).join(','),E
 const VG=()=>ALLG.filter(inScope),VD=()=>DISC.filter(inScope);
 
 // ---------- db helpers
-function save(c,d){if(DB){return DB.collection(c).doc(d.id).set(d).catch(()=>{flash('Could not save — you may only have view access.')})}COL[c]=COL[c].filter(x=>x.id!==d.id).concat(d);render();return Promise.resolve()}
-function del(c,id){if(DB){return DB.collection(c).doc(id).delete().catch(()=>{})}COL[c]=COL[c].filter(x=>x.id!==id);render();return Promise.resolve()}
+function save(c,d){if(VIEWAS){flash('Viewing as someone else — nothing is saved. Press Exit to go back to your own account.');return Promise.resolve()}if(DB){return DB.collection(c).doc(d.id).set(d).catch(()=>{flash('Could not save — you may only have view access.')})}COL[c]=COL[c].filter(x=>x.id!==d.id).concat(d);render();return Promise.resolve()}
+function del(c,id){if(VIEWAS){flash('Viewing as someone else — nothing is deleted.');return Promise.resolve()}if(DB){return DB.collection(c).doc(id).delete().catch(()=>{})}COL[c]=COL[c].filter(x=>x.id!==id);render();return Promise.resolve()}
 function audit(action,item,oldV,newV,src){save('audit',{id:'au'+uid(),who:myPid()||'',src:src||'app',action,item:item||'',old:oldV==null?'':String(oldV).slice(0,200),nw:newV==null?'':String(newV).slice(0,200),ts:Date.now()})}
 function note(id,kind,text,item){if(COL.notes.some(n=>n.id===id))return;save('notes',{id,kind,text:String(text).slice(0,400),item:item||'',ts:Date.now()})}
 let flashT;function flash(s){clearTimeout(flashT);let el=$('#flash');if(!el){el=document.createElement('div');el.id='flash';el.style.cssText='position:fixed;bottom:76px;inset-inline:0;margin:auto;width:max-content;max-width:90vw;background:var(--ink);color:var(--card);padding:10px 16px;border-radius:10px;z-index:50;font-size:14px';document.body.appendChild(el)}el.textContent=s;el.hidden=false;flashT=setTimeout(()=>el.hidden=true,3500)}
@@ -885,11 +889,22 @@ function drafts(){
  const np=noPOitems(),pr=procId();if(np.length&&pr){const tp=tpl('po');out.push({id:'po-'+TODAY,to:pr,subj:fill(tp.s,{Count:np.length}),body:fill(tp.b,{Name:first(pName(pr)),Manager:mg,List:np.map(x=>`- ${x.no||x.sr} ${x.t}${x.v?' ('+x.v+')':''} — approved ${fd(x.maa)}`).join('\n')})})}
  return out.map(d=>({...d,email:(person(d.to)||{}).email||'',sent:COL.mails.find(m=>m.id===d.id)}));
 }
+let CTSEL={t:'',p:[]},CTOUT=[];
+function ctDraft(){const t=(SET().ctpl||[]).find(x=>x.id===($('#ctT')||{}).value),ps=[...document.querySelectorAll('#ctP input:checked')].map(i=>i.value);CTSEL={t:t?t.id:'',p:ps};
+ if(!t||!ps.length){flash('Pick a template and at least one person.');return}
+ const mg=pName(myPid())||(ownerP()||{}).n||'Technical Office Manager';
+ CTOUT=ps.map(pid=>{const q=person(pid)||{},o={Name:first(q.n||''),Manager:mg,Date:fd(TODAY),Project:'Civil Defense Building · 811024',Discipline:(q.d||[]).map(gName).join(', ')||'—',Role:q.title||q.role||''};return {to:pid,subj:fill(t.s,o),body:fill(t.b,o)}});flip=true;render()}
+function ctCard(){const L=SET().ctpl||[];if(!isMgr())return '';
+ if(!L.length)return `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">Write from a template</h3><p class="cnt" style="margin:0">Add your own email templates in <a href="#settings" style="color:var(--pri);font-weight:600">Settings → Email templates</a>, then use them here for anyone on the team.</p></div>`;
+ return `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">Write from a template</h3><div class="f" style="box-shadow:none;border:0;padding:0;margin:0"><label>Template<select id="ctT">${L.map(c=>`<option value="${esc(c.id)}" ${CTSEL.t===c.id?'selected':''}>${esc(c.n)}</option>`).join('')}</select></label>
+ <div class="w"><b style="font-size:13px">To</b><div id="ctP" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 12px;margin-top:4px">${PPL().filter(p=>p.email||p.mobile).map(p=>`<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" value="${esc(p.id)}" ${CTSEL.p.includes(p.id)?'checked':''} style="width:16px;height:16px;min-width:0">${esc(p.n)} <span class="cnt" style="margin:0">· ${esc(p.title||p.role)}</span></label>`).join('')||'<span class="cnt">Add emails or WhatsApp numbers in Settings first.</span>'}</div></div>
+ <div class="w"><button type="button" class="btn r" data-ctgo="1">Make the drafts</button></div></div>
+ ${CTOUT.length?`<div class="grid" style="gap:10px;margin-top:12px">${CTOUT.map(d=>`<div class="card" style="box-shadow:none"><div class="m">To: <b>${esc(pName(d.to))}</b></div><h3 style="margin:6px 0">${esc(d.subj)}</h3><pre class="mail">${esc(d.body)}</pre><div class="act">${contactBtns(d.to,d.subj,d.body)}</div></div>`).join('')}</div>`:''}</div>`}
 function vMails(){
  const ds=drafts(),hist=COL.mails.slice().sort((a,b)=>b.ts-a.ts).slice(0,40);
  return `<section class="sec"><h2>Delay emails</h2><p class="lead">Drafts are generated from the templates in Settings: one per late item, one reminder per person and one PO list for procurement. Nothing is sent without your click.</p>${dbNote()}${noPeople()}
  <div class="msg">Sending straight from Outlook needs the Microsoft 365 connection (later phase). For now: Copy the draft into Outlook, then press “Mark as sent” so it is recorded in the history.</div>
- ${!isMgr()?'<p class="cnt">Only the manager can send delay emails.</p>':''}
+ ${!isMgr()?'<p class="cnt">Only the manager can send delay emails.</p>':''}${ctCard()}
  <div class="grid" style="gap:12px">${ds.slice(0,60).map(d=>`<div class="card"><div class="sh2"><h3>${esc(d.subj)}</h3>${d.sent?`<span class="pill">✓ Sent ${fd(d.sent.on)}</span>`:''}</div><div class="m">To: <b>${esc(pName(d.to))}</b> ${d.email?`&lt;${esc(d.email)}&gt;`:'<span class="no">no email address yet — add it in Settings</span>'}${d.cc?' · cc '+esc(pName(d.cc)):''}</div><pre class="mail">${esc(d.body)}</pre>${isMgr()?`<div class="act"><button type="button" data-mcopy="${esc(d.id)}">Copy</button><button type="button" data-msent="${esc(d.id)}">Mark as sent</button>${contactBtns(d.to,d.subj,d.body)}</div>`:''}</div>`).join('')||'<div class="card"><p class="cnt">No drafts: nothing is late, every approved material has a PO, or no owners are assigned yet.</p></div>'}</div>
  <section class="sec" style="margin-top:20px"><h2>Sent history</h2><div class="list">${hist.map(m=>`<div class="it"><span class="tag" style="background:var(--A)">✓</span><div><div class="t">${esc(m.subj)}</div><div class="m"><span>${esc(pName(m.to))}</span><span class="n">${fd(m.on)}</span></div></div></div>`).join('')||'<p class="cnt" style="padding:12px 0">None</p>'}</div></section></section>`;
 }
@@ -958,7 +973,7 @@ function vSync(){
 // ---------- settings
 function vSettings(){
  const S=SET(),off=S.off||{},M=isMgr(),ro=M?'':'disabled';
- return `<section class="sec"><h2>Settings</h2>${dbNote()}${whoAmI()}${!M?'<p class="cnt">Only the manager can change settings. You can link yourself to your name with “This is me”.</p>':''}</section>
+ return `${canViewAs()&&!VIEWAS?`<section class="sec"><h2>Test the app as someone else</h2><p class="lead">See exactly what a team member sees — their menu, disciplines and pages. Read-only: nothing is saved while you do this.</p><div class="card"><div class="act" style="margin:0;gap:10px;align-items:center"><select id="viewasSel" style="height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;min-width:240px;background:var(--bg)">${PPL().filter(p=>p.id!==myPid()).map(p=>`<option value="${esc(p.id)}">${esc(p.n)} · ${esc(p.role)}${(p.d||[]).length?' · '+esc(p.d.map(gName).join(', ')):''}</option>`).join('')}</select><button type="button" class="btn r" data-viewas="pick">👁 View as</button></div><p class="cnt" style="margin:8px 0 0">For a full test account with every permission, add a person with the <b>Developer</b> role and their own email (+ Add team member).</p></div></section>`:''}<section class="sec"><h2>Settings</h2>${dbNote()}${whoAmI()}${!M?'<p class="cnt">Only the manager can change settings. You can link yourself to your name with “This is me”.</p>':''}</section>
  ${myPid()?(()=>{const me=person(myPid());return `<section class="sec"><h2>My WhatsApp</h2><p class="lead">Link your WhatsApp so the team can notify you there when a new message is waiting for you in the app.</p><div class="card"><form class="f" id="myw" style="box-shadow:none;border:0;padding:0;margin:0"><label>WhatsApp number (with country code)<input name="mobile" value="${esc(me.mobile||'')}" placeholder="+966 5x xxx xxxx" inputmode="tel" maxlength="30"></label><label style="display:flex;gap:8px;align-items:center;align-self:end;font-size:14px;color:var(--ink)"><input type="checkbox" name="wa" ${me.wa===false?'':'checked'} style="width:20px;height:20px"> Notify me on WhatsApp</label><div style="align-self:end;display:flex;gap:8px;flex-wrap:wrap"><button class="btn r" type="submit">Save</button>${waNum(me.mobile)?`<a class="btn sm" style="background:#1f8f4e;height:44px" href="https://wa.me/${waNum(me.mobile)}?text=${encodeURIComponent('Test from the Technical Office Control Center ✓')}" target="_blank" rel="noopener">Test my number</a>`:''}</div></form><p class="cnt" style="margin:8px 0 0">${waNum(me.mobile)?(me.wa===false?'Notifications are off.':'✓ Linked: '+esc(me.mobile)):'Not linked yet.'}</p></div></section>`})():''}
  <section class="sec"><h2>People & access</h2><p class="lead">The role decides which pages a person sees; engineers and back-office see only their own disciplines in the logs. Disciplines: ${ALLG.join(', ')}.</p>
  <div class="card" style="margin-bottom:14px"><h3>How the team signs in</h3>${HOSTED?`<p class="cnt" style="margin:0 0 8px">Write the person's email on their row, then press <b>Create login</b>. They get an email with a link to set their own password, and then sign in on this site with their email and password. Only people you create a login for can open the site.</p>`:`<p class="cnt" style="margin:0 0 8px">Each person signs in with their own Claude account — no separate username or password is kept in this app. 1) Share this page with the person's email from the Share menu (top right). 2) They open the link and sign in. 3) If their email matches the one below they are recognised at once; otherwise they press “This is me” on their row and you approve it here. Until then they see the page as a Viewer.</p>`}
@@ -974,7 +989,10 @@ function vSettings(){
 `:''}
  <section class="sec"><h2>Status codes</h2><div class="card"><table class="t"><tbody>${[['A','Approved','Counted as approved'],['B','Approved as noted','Counted as approved'],['C','Revise & resubmit','Needs resubmission'],['D','Rejected','Needs resubmission'],['UR','Under review','Submitted, waiting for consultant'],['NS','Not submitted','Remaining']].map(r=>`<tr><td>${tag(r[0])}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</tbody></table></div></section>
  <section class="sec"><h2>Notification rules</h2><div class="scroll card"><table class="t"><thead><tr><th>When</th><th>Who</th><th>Channel</th><th>Status</th></tr></thead><tbody>${[['Item passes its target, not submitted','Owner','Issues post, notification, email draft','Active'],['Late item, no justification after 24 h','Owner and document control','Email draft','Active'],['Late item, no justification after 48 h','Manager','Dashboard, notification','Active'],['Approved A/B with no PO','Procurement, manager','Issues post, email draft','Active'],['Expected delivery passed','Procurement, manager','Email','Needs DataInsert'],['Daily summary','Manager','WhatsApp / email','Copy from the dashboard snapshot']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="cnt">${r[3]}</td></tr>`).join('')}</tbody></table></div></section>
- <section class="sec"><h2>Email templates</h2><p class="lead">Fields: {Name} {DocNo} {Title} {Target} {Days} {Status} {By} {Count} {List} {Manager}</p>${Object.keys(TPL).map(k=>{const tp=tpl(k);return `<form class="f tplf" data-tpl="${k}"><label class="w">${k} — subject<input name="s" value="${esc(tp.s)}" ${ro}></label><label class="w">Body<textarea name="b" style="height:150px" ${ro}>${esc(tp.b)}</textarea></label>${M?'<div><button class="btn" type="submit">Save template</button></div>':''}</form>`}).join('')}</section>`;
+ <section class="sec"><h2>Email templates</h2><p class="lead">Fields: {Name} {DocNo} {Title} {Target} {Days} {Status} {By} {Count} {List} {Manager}</p>${Object.keys(TPL).map(k=>{const tp=tpl(k);return `<form class="f tplf" data-tpl="${k}"><label class="w">${k} — subject<input name="s" value="${esc(tp.s)}" ${ro}></label><label class="w">Body<textarea name="b" style="height:150px" ${ro}>${esc(tp.b)}</textarea></label>${M?'<div><button class="btn" type="submit">Save template</button></div>':''}</form>`}).join('')}
+ <h3 style="margin-top:18px">Your own templates</h3><p class="cnt">Any email you send often — reminders, requests, meeting notes. Fields: {Name} {Manager} {Date} {Project} {Discipline} {Role}. Use them from Delay emails → “Write from a template”.</p>
+ ${(S.ctpl||[]).map(c=>`<form class="f ctplf" data-ct="${esc(c.id)}"><label>Template name<input name="n" value="${esc(c.n)}" maxlength="60" ${ro}></label><label class="w">Subject<input name="s" value="${esc(c.s)}" maxlength="200" ${ro}></label><label class="w">Body<textarea name="b" style="height:150px" maxlength="3000" ${ro}>${esc(c.b)}</textarea></label>${M?`<div class="act"><button class="btn" type="submit">Save template</button><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink);height:44px" data-ctdel="${esc(c.id)}">Delete</button></div>`:''}</form>`).join('')||'<p class="cnt">None yet.</p>'}
+ ${M?'<button type="button" class="btn r" data-ctnew="1">+ New email template</button>':''}</section>`;
 }
 function vAudit(){
  const a=COL.audit.slice().sort((x,y)=>y.ts-x.ts).slice(0,300);
@@ -1394,7 +1412,7 @@ function render(){
  const ae=document.activeElement,keep=ae&&ae.id==='q'?ae.selectionStart:null;
  if(!flip&&ae&&ae.closest&&ae.closest('#main')&&ae.matches('input,textarea,select')&&ae.id!=='q'&&ae.type!=='file'){PEND=true;return}
  const opn=[...document.querySelectorAll('details.nf[open] form')].map(f=>f.id||f.dataset.key).filter(Boolean);const y=scrollY;
- $('#main').innerHTML=r.startsWith('d-')?vDisc(DKEY[r.slice(2)]):ROUTES[r][1]();
+ $('#main').innerHTML=(VIEWAS?`<div class="msg" style="position:sticky;top:64px;z-index:4;background:#fff3cd;border-inline-start:4px solid var(--brand);display:flex;gap:10px;align-items:center;flex-wrap:wrap">👁 Viewing as <b>${esc(pName(VIEWAS))}</b> · ${esc(myRole())}${myDisc()?' · '+esc(myDisc().map(gName).join(', ')):''} — this is what they see. Nothing is saved.<button type="button" class="btn sm" data-viewas="" style="margin-inline-start:auto">Exit</button></div>`:'')+(VIEWAS&&r==='chat'?'<section class="sec"><h2>Messages</h2><p class="cnt">Private conversations are not shown while viewing as someone else.</p></section>':r.startsWith('d-')?vDisc(DKEY[r.slice(2)]):ROUTES[r][1]());
  opn.forEach(id=>{const f=document.getElementById(id)||document.querySelector(`form[data-key="${CSS.escape(id)}"]`);if(f)f.closest('details').open=true});
  if(!flip)scrollTo(0,y);flip=false;
  if(keep!==null){const q=$('#q');if(q){q.focus();q.setSelectionRange(keep,keep)}}
@@ -1434,6 +1452,10 @@ M.addEventListener('click',e=>{
  if(b=g('[data-chgok]')){chgDecide(b.dataset.chgok,true);return}
  if(b=g('[data-chgno]')){chgDecide(b.dataset.chgno,false);return}
  if(b=g('[data-chgdone]')){const c=COL.chg.find(x=>x.id===b.dataset.chgdone);if(c)save('chg',{...c,excelOk:true,excelAt:Date.now(),excelBy:myPid()||''});return}
+ if(b=g('[data-viewas]')){const s=b.dataset.viewas==='pick'?($('#viewasSel')||{}).value:b.dataset.viewas;viewAs(s||null);return}
+ if(b=g('[data-ctnew]')){if(!isMgr())return;const S=SET(),l=(S.ctpl||[]).concat([{id:'ct'+uid(),n:'New template',s:'',b:'Dear {Name},\n\n\n\nRegards,\n{Manager}'}]);save('settings',{...S,id:'main',ctpl:l});return}
+ if(b=g('[data-ctdel]')){if(!isMgr())return;const S=SET();save('settings',{...S,id:'main',ctpl:(S.ctpl||[]).filter(x=>x.id!==b.dataset.ctdel)});audit('Email template deleted',b.dataset.ctdel,'','');return}
+ if(b=g('[data-ctgo]')){ctDraft();return}
  if(b=g('[data-padd]')){personDlg(null);return}
  if(b=g('[data-pedit]')){personDlg(b.dataset.pedit);return}
  if(b=g('[data-guest]')){guestOK=true;flip=true;render();return}
@@ -1532,6 +1554,7 @@ M.addEventListener('submit',e=>{
   save('just',j);audit('Justification submitted',key,old?old.st:'',o.reason+' → '+fd(o.newDate));note('nj'+j.id+'s'+j.ts,'just',`${pName(l.owner)} justified ${key}: ${o.reason}, new date ${fd(o.newDate)}`,key);return}
  if(f.id==='nmf'){if(!isDC())return;const m={id:'m'+uid(),old:(o.old||'').trim().toUpperCase(),nw:(o.nw||'').trim().toUpperCase(),by:me,ts:Date.now()};if(m.old&&m.nw){save('nummap',m);ACXR.sig='';audit('Number mapping added',m.old,'',m.nw)}f.reset();return}
  if(f.id==='pnew'){if(!isMgr())return;const p={id:'pp'+uid(),n:o.n.trim(),role:o.role,d:(o.d||'').split(',').map(s=>s.trim()).filter(Boolean).map(s=>ALLG.find(g=>g.toLowerCase()===s.toLowerCase())||s),email:(o.email||'').trim(),order:COL.people.length+1};save('people',p);audit('Person added',p.n,'',p.role);f.reset();return}
+ if(f.classList.contains('ctplf')){if(!isMgr())return;const S=SET(),id=f.dataset.ct;save('settings',{...S,id:'main',ctpl:(S.ctpl||[]).map(x=>x.id===id?{...x,n:(o.n||'Template').slice(0,60),s:(o.s||'').slice(0,200),b:(o.b||'').slice(0,3000)}:x)});audit('Email template saved',(o.n||'').slice(0,60),'','');flash('Template saved.');return}
  if(f.classList.contains('tplf')){if(!isMgr())return;const k=f.dataset.tpl,S=SET(),tp={...(S.tpl||{})};tp[k]={s:(o.s||'').slice(0,200),b:(o.b||'').slice(0,3000)};save('settings',{...S,id:'main',tpl:tp});audit('Email template saved',k,'','');return}
 });
 $('#dlgX').addEventListener('click',()=>{try{$('#dlg').close()}catch(x){$('#dlg').removeAttribute('open')}});
