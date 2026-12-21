@@ -1,0 +1,196 @@
+rules_version = '2';
+// VCC Project Tracker — security rules.
+// Every person has a permission record at members/{email} that only a manager can write
+// (the manager's app keeps it in step with Settings → People). These rules read that record
+// on every request, so what each person may read or change is enforced by Firebase itself,
+// not only by the app's screens. The OneDrive sync job uses a service account and is not
+// subject to these rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- who is asking
+    function signedIn() { return request.auth != null && request.auth.token.email != null; }
+    function em() { return request.auth.token.email.lower(); }
+    function isOwner() { return signedIn() && em() == 'ahmedhassan101193@gmail.com'; }
+    function hasRec() { return signedIn() && exists(/databases/$(database)/documents/members/$(em())); }
+    function rec() { return get(/databases/$(database)/documents/members/$(em())).data; }
+    function isMember() { return isOwner() || hasRec(); }
+    function isMgr() { return isOwner() || (hasRec() && rec().get('mgr', false) == true); }
+    function pid() { return hasRec() ? rec().get('pid', '') : ''; }
+    function duty(d) { return isMgr() || (hasRec() && rec().get('du', []).hasAny([d])); }
+    function isLog() { return isMgr() || (hasRec() && rec().get('log', false) == true); }
+    function seesAll() { return isMgr() || (hasRec() && rec().get('all', false) == true); }
+    function myDisc() { return hasRec() ? rec().get('d', []) : []; }
+    function page(p) { return isMgr() || (hasRec() && rec().get('pg', []).hasAny([p, '*'])); }
+
+    // ---------- helpers on the data
+    function changes() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function onlyChanges(keys) { return changes().hasOnly(keys); }
+    function mine(field) { return pid() != '' && resource.data[field] == pid(); }
+    function willBeMine(field) { return pid() != '' && request.resource.data.get(field, '') == pid(); }
+    function inRc() { return pid() != '' && pid() in resource.data.rc; }
+    function rcKept() { return request.resource.data.get('rc', []) == resource.data.get('rc', []); }
+
+    // ---------- permission records: a person reads only their own; only managers write
+    match /members/{email} {
+      allow read: if isMgr() || (signedIn() && email == em());
+      allow write: if isMgr();
+    }
+
+    // ---------- team list: everyone signed in reads names; only managers change roles and access
+    match /people/{p} {
+      allow read: if isMember();
+      allow create, delete: if isMgr();
+      allow update: if isMgr()
+        // link my own account and my WhatsApp number
+        || (p == pid() && onlyChanges(['uid', 'mobile', 'wa'])
+            && (!('uid' in changes()) || request.resource.data.uid == request.auth.uid))
+        // ask the manager to link this name to my account
+        || (isMember() && onlyChanges(['claim', 'claimTs']) && request.resource.data.claim == request.auth.uid);
+    }
+
+    // ---------- private messages: only the owner and that one person
+    match /dm/{uid} {
+      allow read: if isOwner() || (isMember() && request.auth.uid == uid);
+      allow create, update: if isOwner()
+        || (isMember() && request.auth.uid == uid
+            && (resource == null
+                ? request.resource.data.keys().hasOnly(['memRead'])
+                : onlyChanges(['memRead'])));
+      allow delete: if isOwner();
+      match /m/{msg} {
+        allow read: if isOwner() || (isMember() && request.auth.uid == uid);
+        allow create: if isOwner()
+          || (isMember() && request.auth.uid == uid && request.resource.data.from == request.auth.uid);
+        // the person updates the status of an order the manager sent them
+        allow update: if isOwner()
+          || (isMember() && request.auth.uid == uid && resource.data.get('kind', '') == 'order'
+              && onlyChanges(['st', 'doneAt', 'seenAt', 'ackAt', 'openAt', 'progressAt']));
+        allow delete: if isOwner();
+      }
+    }
+
+    // ---------- notifications: each person reads only the ones addressed to them
+    match /notes/{id} {
+      allow read: if isMgr() || inRc();
+      allow create: if isMember();
+      allow update, delete: if isMgr();
+    }
+
+    // ---------- Issues: managers post; others read the posts they are in and reply to them
+    match /posts/{id} {
+      allow read: if isMgr() || inRc();
+      allow create: if isMgr()
+        || (isMember() && willBeMine('by') && request.resource.data.get('parent', '') != ''
+            && pid() in get(/databases/$(database)/documents/posts/$(request.resource.data.parent)).data.get('rc', []))
+        // automatic clash post when someone reports an RFI clash
+        || (isMember() && request.resource.data.get('kind', '') == 'auto' && request.resource.data.get('parent', '') == ''
+            && pid() in request.resource.data.get('rc', []));
+      allow update: if isMgr()
+        || (inRc() && rcKept() && onlyChanges(['lastTs', 'ack', 'ackOn']))
+        || (mine('by') && rcKept() && onlyChanges(['deleted', 'delBy', 'delTs']));
+      allow delete: if isMgr();
+    }
+
+    // ---------- tasks: managers (or people with the Tasks duty) add them; each person sees their own
+    match /tasks/{id} {
+      allow read: if isMgr() || inRc();
+      allow create: if duty('tasks') && willBeMine('by');
+      allow update: if isMgr() || (inRc() && rcKept() && onlyChanges(['st', 'done']));
+      allow delete: if isMgr();
+    }
+
+    // ---------- daily updates: only the person who posted it and the managers
+    match /updates/{id} {
+      allow read: if isMgr() || mine('who');
+      allow create: if isMgr() || willBeMine('who');
+      allow update: if isMgr() || (mine('who') && willBeMine('who'));
+      allow delete: if isMgr() || mine('who');
+    }
+
+    // ---------- meeting actions (MOM): managers add them; each person sees and closes their own
+    match /actions/{id} {
+      allow read: if isMgr() || mine('who');
+      allow create, delete: if isMgr();
+      allow update: if isMgr() || (mine('who') && onlyChanges(['st', 'closed']));
+    }
+
+    // ---------- meeting schedule: everyone sees it; managers schedule; anyone may ask for a meeting
+    match /mtgs/{id} {
+      allow read: if isMember();
+      allow create: if isMgr()
+        || (isMember() && request.resource.data.get('st', '') == 'requested' && willBeMine('reqBy') && willBeMine('by'));
+      allow update, delete: if isMgr();
+    }
+
+    // ---------- justifications: the item owner writes theirs; managers decide
+    match /just/{id} {
+      allow read: if isMgr() || inRc();
+      allow create: if isMgr() || (isMember() && willBeMine('by') && pid() in request.resource.data.get('rc', []));
+      allow update: if isMgr() || (inRc() && rcKept() && willBeMine('by') && request.resource.data.get('st', '') == 'submitted');
+      allow delete: if isMgr();
+    }
+
+    // ---------- RFIs: author, people asked to review, and engineers of that discipline
+    match /rfi/{id} {
+      allow read: if seesAll() || inRc() || resource.data.g in myDisc();
+      allow create: if isMember() && (isMgr() || willBeMine('by'));
+      allow update: if isMgr() || isLog() || mine('by')
+        || (inRc() && rcKept() && onlyChanges(['resp', 'upd', 'files']));
+      allow delete: if isMgr() || mine('by');
+    }
+    // RFI attachments follow the RFI they belong to
+    match /rfiblob/{id} {
+      function rfiDoc() { return get(/databases/$(database)/documents/rfi/$(resource.data.rfi)).data; }
+      function rfiExists() { return exists(/databases/$(database)/documents/rfi/$(resource.data.rfi)); }
+      allow read: if seesAll()
+        || (isMember() && rfiExists()
+            && (pid() in rfiDoc().get('rc', []) || rfiDoc().get('g', '') in myDisc()));
+      allow create: if isMember() && request.resource.data.keys().hasOnly(['id', 'rfi', 'b']);
+      allow update: if false;
+      allow delete: if isMgr() || (isMember() && (!rfiExists() || rfiDoc().get('by', '') == pid()));
+    }
+
+    // ---------- app edits waiting for the manager
+    match /chg/{id} {
+      allow read: if isLog() || mine('by');
+      allow create: if isMgr() || (isMember() && willBeMine('by') && request.resource.data.get('st', '') == 'pending');
+      allow update: if isMgr() || (isLog() && onlyChanges(['excelOk', 'excelAt', 'excelBy']));
+      allow delete: if isMgr();
+    }
+
+    // ---------- change history: anyone signed in adds to it; only managers read it; nobody edits it
+    match /audit/{id} {
+      allow read: if isMgr();
+      allow create: if isMember() && (isMgr() || request.resource.data.get('who', '') in [pid(), '']);
+      allow update, delete: if false;
+    }
+
+    // ---------- E1/E2 logs: everyone signed in reads; Document Control and managers write
+    match /e1_packed/{id} { allow read: if isMember(); allow write: if isLog(); }
+    match /e2_packed/{id} { allow read: if isMember(); allow write: if isLog(); }
+    match /tpl/{id} { allow read: if isMember(); allow write: if isLog(); }
+    match /acx/{id} { allow read: if isMember(); allow write: if isLog(); }
+    match /nummap/{id} { allow read: if isMember(); allow write: if isLog(); }
+    match /targets/{id} { allow read: if isMember(); allow write: if isLog(); }
+    match /mails/{id} { allow read: if isMember(); allow write: if isLog(); }
+
+    // ---------- settings: managers; Document Control may set the log summary and planned-dates source
+    match /settings/{id} {
+      allow read: if isMember();
+      allow write: if isMgr()
+        || (isLog() && id in ['sum_e1', 'sum_e2'])
+        || (isLog() && id == 'main' && resource != null && onlyChanges(['planSrc']));
+    }
+    match /kpi/{id} { allow read: if isMember(); allow write: if isMgr(); }
+    match /xer/{id} { allow read: if isMember(); allow write: if page('plan'); }
+
+    // ---------- site, quantities and certificates
+    match /ir/{id} { allow read: if isMember(); allow write: if duty('ir') || page('ir'); }
+    match /tko/{id} { allow read: if isMember(); allow write: if duty('tko') || page('ir') || page('cert'); }
+    match /boq/{id} { allow read: if isMember(); allow write: if duty('tko') || duty('cert') || page('cert'); }
+    match /cert/{id} { allow read: if isMember(); allow write: if duty('cert') || duty('certok') || page('cert'); }
+
+    // anything not listed above is closed
+  }
+}
