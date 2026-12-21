@@ -1,0 +1,43 @@
+name: Weekly backup
+# Makes a password-protected (.7z, AES-256) copy of all project data except the private chats,
+# kept on GitHub for 90 days. The Synology downloads it every week. Started by the sync when 7 days have passed.
+on:
+  workflow_dispatch: {}
+concurrency: { group: backup, cancel-in-progress: false }
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Install
+        run: npm install --no-audit --no-fund --silent --prefix sync firebase-admin@12 >/dev/null
+      - name: Check the backup password
+        env: { BACKUP_PASS: "${{ secrets.BACKUP_PASS }}" }
+        run: |
+          if [ ${#BACKUP_PASS} -lt 12 ]; then echo "Add a BACKUP_PASS secret (12 characters or more) on GitHub first."; exit 1; fi
+      - name: Collect the data
+        env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", TZ: Africa/Cairo }
+        run: node sync/backup.mjs /tmp/vcc-backup
+      - name: Encrypt
+        id: pack
+        env: { BACKUP_PASS: "${{ secrets.BACKUP_PASS }}" }
+        run: |
+          which 7z >/dev/null || (sudo apt-get -qq update && sudo apt-get -qq install -y p7zip-full >/dev/null)
+          N="vcc-backup-$(TZ=Asia/Riyadh date +%Y-%m-%d)"
+          cd /tmp/vcc-backup && 7z a -t7z -mx=7 -mhe=on -p"$BACKUP_PASS" "/tmp/$N.7z" . >/dev/null
+          rm -rf /tmp/vcc-backup/data /tmp/vcc-backup/files
+          echo "name=$N" >> "$GITHUB_OUTPUT"; ls -l "/tmp/$N.7z" | awk '{print "encrypted file:", $5, "bytes"}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pack.outputs.name }}
+          path: /tmp/${{ steps.pack.outputs.name }}.7z
+          retention-days: 90
+          compression-level: 0
+      - name: Record the backup
+        env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}" }
+        run: node sync/backup.mjs --mark /tmp/vcc-backup

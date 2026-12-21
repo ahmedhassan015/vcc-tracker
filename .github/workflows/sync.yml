@@ -8,6 +8,7 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: read
+  actions: write # only to start the weekly backup
 jobs:
   sync:
     runs-on: ubuntu-latest
@@ -26,3 +27,12 @@ jobs:
           E2_URL: ${{ secrets.E2_URL }}
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
         run: node sync/sync.mjs
+      - name: Start the weekly backup when it is due
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # due when no backup succeeded in the last 7 days and none was tried in the last 24 hours
+          LAST=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow backup.yml -L 20 --json createdAt,conclusion,status 2>/dev/null || echo '[]')
+          DUE=$(node -e 'const r=JSON.parse(process.argv[1]),now=Date.now(),age=x=>(now-Date.parse(x.createdAt))/864e5;const ok=r.some(x=>x.conclusion==="success"&&age(x)<7),recent=r.some(x=>age(x)<1);console.log(!ok&&!recent?"yes":"no")' "$LAST")
+          if [ "$DUE" = yes ]; then gh workflow run backup.yml --repo "$GITHUB_REPOSITORY" && echo "weekly backup started"; else echo "backup not due"; fi
