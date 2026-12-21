@@ -40,6 +40,7 @@ await env.withSecurityRulesDisabled(async c => {
   await S('mtgs/mt1', { id: 'mt1', title: 'Coord', st: 'scheduled', att: ['amr'] });
 });
 const as = (uid, email) => env.authenticatedContext(uid, { email }).firestore();
+const co = as('uco', 'abdelrhman.hassan@vision-cc.com');
 const amr = as('uamr', 'amr@x.com'), sad = as('usad', 'sad@x.com'), civ = as('uciv', 'civ@x.com'), dc = as('udc', 'dc@x.com'), pro = as('upro', 'pro@x.com'), tl = as('utl', 'tl@x.com'), m2 = as('um2', 'm2@x.com'), own = as('uowner', OWNER), stranger = as('ux', 'nobody@x.com');
 const anon = env.unauthenticatedContext().firestore();
 
@@ -183,6 +184,21 @@ await t('key: manager saves it', W(m2, 'secrets/gh', { id: 'gh', token: 'github_
 await t('sync request: DC', W(dc, 'settings/syncreq', { id: 'syncreq', ts: 1, by: 'dc' }), true);
 await t('sync request: engineer', W(amr, 'settings/syncreq', { id: 'syncreq', ts: 2, by: 'amr' }), false);
 await t('key settings line: DC cannot', W(dc, 'settings/ghkey', { id: 'ghkey', set: false }), false);
+
+// ---- second owner (Abdelrahman)
+await t('co-owner: all daily updates', Q(co, 'updates'), true);
+await t('co-owner: all notifications', Q(co, 'notes'), true);
+await t('co-owner: all permission records', Q(co, 'members'), true);
+await t('co-owner: give someone access', W(co, 'members/new@x.com', rec('new')), true);
+await t('co-owner: change a role', W(co, 'people/sad', { id: 'sad', n: 'sad', role: 'Engineer', mobile: '' }), true);
+await t('co-owner: change history', Q(co, 'audit'), true);
+await t('co-owner: settings', W(co, 'settings/main', { id: 'main', planSrc: 'log', tpl: { y: 1 } }), true);
+await t('co-owner: GitHub key', G(co, 'secrets/gh'), true);
+await t('co-owner: start a chat with anyone', W(co, 'chats/c_abdelrhman.hassan@vision-cc.com__amr@x.com', { e: ['abdelrhman.hassan@vision-cc.com', 'amr@x.com'], ts: 1, r: {} }), true);
+await t('co-owner: cannot read other people\'s chats', Q(co, CAS + '/m'), false);
+await t('co-owner: cannot read the first owner\'s old threads', Q(co, 'dm/uamr/m'), false);
+await t('co-owner: cannot copy old messages', W(co, 'chats/c_' + OWNER + '__sad@x.com/m/o9', { id: 'o9', from: 'sad@x.com', kind: 'msg', text: 'x', ts: 1700000000000, mig: true }), false);
+await t('teammate: chat with the co-owner', W(amr, 'chats/c_abdelrhman.hassan@vision-cc.com__amr@x.com', { e: ['abdelrhman.hassan@vision-cc.com', 'amr@x.com'], ts: 2, r: {} }), true);
 
 // ---- not on the team
 await t('stranger: team list', Q(stranger, 'people'), false);

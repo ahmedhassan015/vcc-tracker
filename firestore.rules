@@ -11,7 +11,9 @@ service cloud.firestore {
     // ---------- who is asking
     function signedIn() { return request.auth != null && request.auth.token.email != null; }
     function em() { return request.auth.token.email.lower(); }
-    function isOwner() { return signedIn() && em() == 'ahmedhassan101193@gmail.com'; }
+    // owners: full rights. The first is the original owner; old pre-21-12 manager threads stay his alone
+    function isOwner() { return signedIn() && em() in ['ahmedhassan101193@gmail.com', 'abdelrhman.hassan@vision-cc.com']; }
+    function isFirstOwner() { return signedIn() && em() == 'ahmedhassan101193@gmail.com'; }
     function hasRec() { return signedIn() && exists(/databases/$(database)/documents/members/$(em())); }
     function rec() { return get(/databases/$(database)/documents/members/$(em())).data; }
     function isMember() { return isOwner() || hasRec(); }
@@ -51,16 +53,16 @@ service cloud.firestore {
 
     // ---------- old manager <-> person threads: read-only now (copied into the new chats)
     match /dm/{uid} {
-      allow read: if isOwner() || (isMember() && request.auth.uid == uid);
+      allow read: if isFirstOwner() || (isMember() && request.auth.uid == uid);
       allow write: if false;
       match /m/{msg} {
-        allow read: if isOwner() || (isMember() && request.auth.uid == uid);
+        allow read: if isFirstOwner() || (isMember() && request.auth.uid == uid);
         allow write: if false;
       }
     }
 
     // ---------- Messages: one private thread per two people — only those two can read it, the manager included
-    function teamEmail(e) { return e == 'ahmedhassan101193@gmail.com' || exists(/databases/$(database)/documents/members/$(e)); }
+    function teamEmail(e) { return e in ['ahmedhassan101193@gmail.com', 'abdelrhman.hassan@vision-cc.com'] || exists(/databases/$(database)/documents/members/$(e)); }
     match /chats/{cid} {
       function parts() { return get(/databases/$(database)/documents/chats/$(cid)).data.e; }
       allow read: if signedIn() && em() in resource.data.e;
@@ -72,7 +74,7 @@ service cloud.firestore {
       allow update: if signedIn() && em() in resource.data.e
         && request.resource.data.e == resource.data.e
         && onlyChanges(['r', 'last', 'ts', 'mig', 'h'])
-        && (!('mig' in changes()) || isOwner())
+        && (!('mig' in changes()) || isFirstOwner())
         // each person can only clear the chat for themselves
         && request.resource.data.get('h', {}).diff(resource.data.get('h', {})).affectedKeys().hasOnly([em()]);
       allow delete: if false;
@@ -83,7 +85,7 @@ service cloud.firestore {
               && (request.resource.data.kind in ['msg', 'status'] || (request.resource.data.kind == 'order' && isMgr()))
               && request.resource.data.get('mig', false) == false)
             // the owner copies his earlier conversations once (only messages from before the switch)
-            || (isOwner() && request.resource.data.get('mig', false) == true
+            || (isFirstOwner() && request.resource.data.get('mig', false) == true
                 && request.resource.data.from in parts() && request.resource.data.ts < 1797854400000));
         // the person who received an order marks it acknowledged / done; nobody edits or deletes messages
         allow update: if signedIn() && em() in parts() && resource.data.from != em()
