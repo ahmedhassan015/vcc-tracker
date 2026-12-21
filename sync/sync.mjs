@@ -48,7 +48,7 @@ const A = ctx.API;
 const need = ['E1_URL', 'E2_URL', 'FIREBASE_SA'].filter(k => !process.env[k]);
 let sa = null;
 try { sa = JSON.parse(process.env.FIREBASE_SA || 'null') } catch (e) { }
-if (!sa) { console.error('Secrets not set yet: ' + (need.join(', ') || 'FIREBASE_SA is not valid JSON')); process.exit(1) }
+if (!sa || need.length) { console.log('Not set up yet — missing secret(s): ' + (need.join(', ') || 'FIREBASE_SA is not valid JSON')); process.exit(0) } // quiet until the secrets are added, so GitHub does not email a failure every 15 minutes
 admin.initializeApp({ credential: admin.credential.cert(sa) });
 const db = admin.firestore();
 const PACKED = { e1: 12, e2: 4 };
