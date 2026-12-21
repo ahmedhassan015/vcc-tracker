@@ -64,24 +64,40 @@ async function audit(action, item, nw) {
   await db.collection('audit').doc(id).set({ id, who: '', src: 'auto-sync', action, item, old: '', nw: String(nw).slice(0, 200), ts: Date.now() });
 }
 
-// ---------- OneDrive download: tries the ways a personal "Anyone with the link" share can be fetched
-async function download(url) {
-  const tries = [];
-  const b64 = 'u!' + Buffer.from(url).toString('base64').replace(/=+$/, '').replace(/\//g, '_').replace(/\+/g, '-');
-  tries.push('https://api.onedrive.com/v1.0/shares/' + b64 + '/root/content');
-  tries.push(url + (url.includes('?') ? '&' : '?') + 'download=1');
-  if (/onedrive\.live\.com\/(redir|view|edit)/.test(url)) tries.push(url.replace(/onedrive\.live\.com\/(redir|view|edit)(\.aspx)?/, 'onedrive.live.com/download'));
-  let last = '';
-  for (const u of tries) {
-    try {
-      const r = await fetch(u, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 VCC-Tracker-Sync' } });
-      if (!r.ok) { last = 'HTTP ' + r.status; continue }
-      const buf = Buffer.from(await r.arrayBuffer());
-      if (buf[0] === 0x50 && buf[1] === 0x4b) return buf; // an .xlsx file is a zip
-      last = 'the link returned a web page, not the Excel file';
-    } catch (e) { last = String(e.message || e) }
+// ---------- OneDrive download: tries every way a personal "Anyone with the link" share can be fetched.
+// Logs only the method, host and status — never the link itself (the repository is public).
+const isZip = b => b && b[0] === 0x50 && b[1] === 0x4b;
+const shareId = u => 'u!' + Buffer.from(u).toString('base64').replace(/=+$/, '').replace(/\//g, '_').replace(/\+/g, '-');
+async function get(u, opt = {}) { const r = await fetch(u, { redirect: 'follow', ...opt, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', ...(opt.headers || {}) } }); return r }
+async function download(url, kind) {
+  const notes = [], say = (m, r, extra = '') => notes.push(`${m}: ${r ? r.status + ' ' + (r.headers.get('content-type') || '').split(';')[0] + ' @' + new URL(r.url).host : 'error'}${extra}`);
+  const tryBin = async (m, u, opt) => { try { const r = await get(u, opt); if (r.ok) { const b = Buffer.from(await r.arrayBuffer()); if (isZip(b)) { log(kind, 'downloaded'); return b } say(m, r, ' (not a file)') } else say(m, r) } catch (e) { notes.push(m + ': ' + (e.cause?.code || e.name)) } return null };
+  const tryJson = async (m, u) => { try { const r = await get(u, { headers: { Accept: 'application/json' } }); if (!r.ok) { say(m, r); return null } const j = await r.json(); return j['@content.downloadUrl'] || j['@microsoft.graph.downloadUrl'] || null } catch (e) { notes.push(m + ': ' + (e.cause?.code || e.name)); return null } };
+  let b;
+  // 1) the OneDrive shares API, straight to the content
+  if ((b = await tryBin('shares-content', 'https://api.onedrive.com/v1.0/shares/' + shareId(url) + '/root/content'))) return b;
+  // 2) the shares API asking for a download address
+  for (const base of ['https://api.onedrive.com/v1.0/shares/', 'https://graph.microsoft.com/v1.0/shares/']) {
+    const d = await tryJson('shares-item ' + new URL(base).host, base + shareId(url) + '/driveItem');
+    if (d && (b = await tryBin('downloadUrl', d))) return b;
   }
-  throw new Error('Could not download (' + last + ')');
+  // 3) open the link, then build a direct download from what the page points to
+  let fin = url;
+  try { const r = await get(url); fin = r.url; say('open link', r) } catch (e) { notes.push('open link: ' + (e.cause?.code || e.name)) }
+  const q = (() => { try { return new URL(fin).searchParams } catch (e) { return new URLSearchParams() } })(), q0 = (() => { try { return new URL(url).searchParams } catch (e) { return new URLSearchParams() } })();
+  const cid = q.get('cid') || q0.get('cid'), resid = q.get('resid') || q.get('id') || q0.get('resid'), authkey = q.get('authkey') || q0.get('authkey'), redeem = q.get('redeem');
+  if (redeem && (b = await tryBin('redeem-content', 'https://api.onedrive.com/v1.0/shares/u!' + redeem + '/root/content'))) return b;
+  if (redeem) { const d = await tryJson('redeem-item', 'https://api.onedrive.com/v1.0/shares/u!' + redeem + '/driveItem'); if (d && (b = await tryBin('redeem-downloadUrl', d))) return b }
+  if (resid) {
+    const ak = authkey ? '&authkey=' + encodeURIComponent(authkey) : '';
+    if ((b = await tryBin('live-download', 'https://onedrive.live.com/download?resid=' + encodeURIComponent(resid) + (cid ? '&cid=' + cid : '') + ak))) return b;
+    if (cid && (b = await tryBin('drive-item', `https://api.onedrive.com/v1.0/drives/${cid}/items/${encodeURIComponent(resid)}/content` + (authkey ? '?authkey=' + encodeURIComponent(authkey) : '')))) return b;
+  }
+  // 4) the link itself with download=1, and the embed-to-download trick
+  for (const u of [url, fin]) if ((b = await tryBin('download=1', u + (u.includes('?') ? '&' : '?') + 'download=1'))) return b;
+  if (/\/(embed|redir|view|edit)(\.aspx)?\?/.test(fin) && (b = await tryBin('embed→download', fin.replace(/\/(embed|redir|view|edit)(\.aspx)?\?/, '/download?')))) return b;
+  const linkType = /1drv\.ms/.test(url) ? 'short 1drv.ms link' : /onedrive\.live\.com/.test(url) ? 'onedrive.live.com link' : /sharepoint\.com/.test(url) ? 'SharePoint link' : 'other link';
+  const e = new Error('Could not download (the link returned a web page, not the Excel file)'); e.detail = [linkType, ...notes].slice(0, 14); throw e;
 }
 
 // ---------- the workbook's own summary must add up (same checks as the guide)
@@ -100,7 +116,7 @@ const norm = (v) => (v === undefined || v === '' ? null : v);
 
 async function syncKind(kind, url, state) {
   const res = { ok: false, at: NOW };
-  const buf = await download(url);
+  const buf = await download(url, kind);
   const hash = crypto.createHash('sha256').update(buf).digest('hex');
   const wb = XLSX.read(buf, { type: 'buffer', cellDates: true });
   const rows = kind === 'e1' ? A.parseE1(wb) : A.parseE2(wb);
@@ -189,7 +205,7 @@ for (const kind of ['e1', 'e2']) {
     if (!r.ok) { allOk = false; await note(`as-fail-${kind}-${DAY}`, `${kind.toUpperCase()} auto-sync: ${r.msg}`) }
   } catch (e) {
     allOk = false; const m = String(e.message || e);
-    status[kind] = { ok: false, at: NOW, msg: m, hash: (prev[kind] || {}).hash };
+    status[kind] = { ok: false, at: NOW, msg: m, detail: e.detail || null, hash: (prev[kind] || {}).hash }; // details stay in the app (behind sign-in), not in the public log
     log(kind, 'failed:', /download/i.test(m) ? 'download failed' : 'error');
     await note(`as-fail-${kind}-${DAY}`, `${kind.toUpperCase()} auto-sync stopped: ${m}. If the OneDrive link changed, update the ${kind.toUpperCase()}_URL secret on GitHub.`);
   }
