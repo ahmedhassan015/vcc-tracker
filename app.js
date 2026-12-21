@@ -87,6 +87,38 @@ const canSee=r=>{if(IS_OWNER)return true;if(r==='sync'&&canEditLog())return true
 const seesAll=p=>!!p&&(p.allDisc===true||(p.allDisc===undefined&&['Procurement','Planning'].includes(p.role)));
 const scopedMe=()=>!(isMgr()||canEditLog()||seesAll(person(myPid())));
 const SCOPED=()=>scopedMe();
+// ---------- server-side security: each person's permission record (members/{email}); only managers can write it, Firebase checks it on every read and write
+const SECV=2,OWNER_EMAIL=String((window.VCC_CONFIG||{}).ownerEmail||'').toLowerCase();
+const discX=d=>{const a=(d||[]).slice();if(a.includes('Civil'))['Staircase','External','Utilities'].forEach(g=>{if(!a.includes(g))a.push(g)});return a};
+function secOf(p){const mgr=['Manager','Developer'].includes(p.role),du=dutiesOf(p).slice(),log=mgr||du.includes('log'),pg=pagesOf(p)||[];return {pid:p.id,mgr,log,all:mgr||log||seesAll(p),du,d:discX(p.d),pg:pg==='*'?['*']:pg.slice(),v:SECV}}
+const secEq=(a,b)=>['pid','mgr','log','all','v'].every(k=>a[k]===b[k])&&['du','d','pg'].every(k=>JSON.stringify(a[k]||[])===JSON.stringify(b[k]||[]));
+let memBusy=false,memAgain=false;
+async function syncMembers(){if(!HOSTED||!DB||VIEWAS||!isMgr()||!colLive.people||!colLive.members)return;if(memBusy){memAgain=true;return}memBusy=true;try{
+ const want={};COL.people.forEach(p=>{if(!p.id)return;const em=String(p.email||'').trim().toLowerCase();if(em)want[em]=secOf(p)});
+ // only logins the manager created get a record — typing an email never opens access by itself
+ for(const m of COL.members.slice()){const r=want[m.id];if(r){if(!secEq(m,r))await DB.collection('members').doc(m.id).set({...m,...r,id:m.id,secTs:Date.now()})}
+  else if(m.pid&&m.id!==OWNER_EMAIL){if(!person(m.pid)){await DB.collection('members').doc(m.id).delete();audit('Login removed',m.id,'','person removed from the team')}
+   else{const z={pid:'',mgr:false,log:false,all:false,du:[],d:[],pg:[],v:SECV};if(!secEq(m,z)){await DB.collection('members').doc(m.id).set({...m,...z,id:m.id,was:m.pid,secTs:Date.now()});audit('Login access removed',m.id,'','email no longer on the team list')}}}}
+}catch(e){}finally{memBusy=false;if(memAgain){memAgain=false;setTimeout(syncMembers,500)}}}
+// who may read a notification / post / task / justification / RFI (people ids); the manager sees everything anyway
+const RCC=['notes','posts','tasks','just','rfi'];
+const uniqP=a=>[...new Set(a.filter(x=>x&&typeof x==='string'&&x!=='system'&&x!=='mgr'))];
+function rcTo(to,g){const T=to==null?['mgr']:Array.isArray(to)?to:[to],out=[];COL.people.forEach(p=>{const s=secOf(p);if(T.includes(p.id)||T.includes('all')||(T.includes('mgr')&&(s.mgr||s.du.includes('sys')))||(T.includes('log')&&s.log)||(T.includes('disc')&&g&&!s.all&&s.d.includes(g)))out.push(p.id)});return uniqP(out)}
+const txtMent=tx=>COL.people.filter(q=>q.n&&String(tx||'').includes('@'+first(q.n))).map(q=>q.id);
+function rcFor(c,d,parents){
+ if(c==='notes')return rcTo(d.to,d.g);
+ const old=(COL[c]||[]).find(x=>x.id===d.id);if(old&&Array.isArray(old.rc)&&!isMgr()&&!(c==='rfi'&&old.by===myPid()))return old.rc;
+ if(c==='posts'){if(d.parent){const par=(parents&&parents[d.parent])||COL.posts.find(x=>x.id===d.parent);return uniqP([...((par&&par.rc)||[]),d.by,...(d.ment||[]),...txtMent(d.text)])}return uniqP([d.by,d.to,d.owner,...(d.ment||[]),...txtMent(d.text)])}
+ if(c==='tasks')return uniqP([d.who,d.by,...(d.ment||[])]);
+ if(c==='just')return uniqP([d.owner,d.by]);
+ if(c==='rfi')return uniqP([d.by,...(d.cc||[]),...Object.keys(d.resp||{})]);
+ return []}
+// the manager's app tags older records once, so the new rules keep showing them to the right people
+let rcBusy=false;
+async function rcBackfill(){if(rcBusy||!HOSTED||!DB||VIEWAS||!isMgr()||!colLive.people||!RCC.every(c=>colLive[c]))return;if(!RCC.some(c=>COL[c].some(d=>!Array.isArray(d.rc))))return;rcBusy=true;let n=0;try{
+ const par={};for(const c of RCC){const list=c==='posts'?COL.posts.slice().sort((a,b)=>(a.parent?1:0)-(b.parent?1:0)):COL[c].slice();
+  for(const d of list){if(Array.isArray(d.rc)){if(c==='posts')par[d.id]=d;continue}const rc=rcFor(c,d,par);if(c==='posts')par[d.id]={...d,rc};try{await DB.collection(c).doc(d.id).set({...d,rc});n++}catch(e){}}}
+ if(n)audit('Records tagged for access rules',String(n),'','')}finally{rcBusy=false}}
 // engineers see only their own disciplines in the logs
 const inScope=g=>{if(!scopedMe())return true;const d=myDisc();if(!d)return false;return d.includes(g)||(d.includes('Civil')&&['Staircase','External','Utilities'].includes(g))};
 // engineers and back-office get the logs filtered to their disciplines everywhere (dashboard, logs, discipline pages, lists)
@@ -97,7 +129,7 @@ function scopeLogs(force){const sig=[myPid(),myRole(),(myDisc()||[]).join(','),E
 const VG=()=>ALLG.filter(inScope),VD=()=>DISC.filter(inScope);
 
 // ---------- db helpers
-function save(c,d){if(VIEWAS){flash('Viewing as someone else — nothing is saved. Press Exit to go back to your own account.');return Promise.resolve()}if(DB){return DB.collection(c).doc(d.id).set(d).catch(()=>{flash('Could not save — you may only have view access.')})}COL[c]=COL[c].filter(x=>x.id!==d.id).concat(d);render();return Promise.resolve()}
+function save(c,d){if(VIEWAS){flash('Viewing as someone else — nothing is saved. Press Exit to go back to your own account.');return Promise.resolve()}if(DB){if(HOSTED&&RCC.includes(c))d={...d,rc:rcFor(c,d)};return DB.collection(c).doc(d.id).set(d).catch(()=>{if(c!=='notes'&&c!=='audit')flash('Could not save — you may not have access to this.')})}COL[c]=COL[c].filter(x=>x.id!==d.id).concat(d);render();return Promise.resolve()}
 function del(c,id){if(VIEWAS){flash('Viewing as someone else — nothing is deleted.');return Promise.resolve()}if(DB){return DB.collection(c).doc(id).delete().catch(()=>{})}COL[c]=COL[c].filter(x=>x.id!==id);render();return Promise.resolve()}
 function audit(action,item,oldV,newV,src){save('audit',{id:'au'+uid(),who:myPid()||'',src:src||'app',action,item:item||'',old:oldV==null?'':String(oldV).slice(0,200),nw:newV==null?'':String(newV).slice(0,200),ts:Date.now()})}
 // to: list of person ids and/or 'mgr' (manager and deputies), 'log' (Document Control), 'disc' (people of discipline g), 'all'
@@ -385,7 +417,7 @@ async function loadTpl(kind){if(!HOSTED)return fetch('tpl_'+kind+'.json').then(r
  const m=await DB.collection('tpl').doc(kind).get();if(!m.exists)throw new Error('none');const n=m.data().n;let b='';
  for(let i=0;i<n;i++){const d=await DB.collection('tpl').doc(kind+'_'+i).get();b+=d.data().b}let nm=m.data().name||(kind.toUpperCase()+'_Log_'+TODAY.split('-').reverse().join('-')+'.xlsx');if(!/\.xlsx$/i.test(nm))nm+='.xlsx';return {b64:b,name:nm}}
 // ---------- add / edit a team member (manager only): position, access, disciplines, duties, login
-async function mkLogin(q){const em=String(q.email||'').trim().toLowerCase();if(!em||!HOSTED)return;try{await DB.collection('members').doc(em).set({id:em,pid:q.id,ts:Date.now()});await window.VCC_HOST.createLogin(em);audit('Login created',q.n,'',em);flash('Done — '+q.n+' will get an email to set a password.')}catch(e){flash('Could not create the login: '+(e.code||e.message||'error'))}}
+async function mkLogin(q){const em=String(q.email||'').trim().toLowerCase();if(!em||!HOSTED)return;try{await DB.collection('members').doc(em).set({id:em,ts:Date.now(),...secOf(person(q.id)||q),secTs:Date.now()});await window.VCC_HOST.createLogin(em);audit('Login created',q.n,'',em);flash('Done — '+q.n+' will get an email to set a password.')}catch(e){flash('Could not create the login: '+(e.code||e.message||'error'))}}
 const PAGEKEYS=()=>Object.keys(ROUTES).filter(k=>!['more','dash','settings'].includes(k)).concat(['disc']);
 const pageLabel=k=>k==='disc'?'Discipline pages':(ROUTES[k]||[k])[0];
 function roleDefault(r){const a=ACCESS[r]||ACCESS.Viewer;return a==='*'?PAGEKEYS():a.filter(k=>k!=='dash'&&k!=='settings')}
@@ -1218,7 +1250,7 @@ async function respondRfi(id,s,c){const r=COL.rfi.find(x=>x.id===id),me=myPid();
  const resp={...(r.resp||{}),[me]:{s,c:c.trim().slice(0,1500),ts:Date.now()}};await save('rfi',{...r,resp,upd:Date.now()});
  audit('RFI review',r.no,'',(s==='impact'?'affects work: ':'no impact ')+c.trim().slice(0,120));
  note('rfr'+r.id+me+Date.now(),s==='impact'?'late':'rfi',`${pName(me)} ${s==='impact'?'reports a CLASH on':'saw'} ${r.no}${c.trim()?': '+c.trim().slice(0,120):''}`,r.no,['mgr',r.by]);
- if(s==='impact')save('posts',{id:'rfic'+r.id+me,kind:'auto',item:r.no,text:`Clash on ${r.no} — ${r.subj}: ${pName(me)} says it affects their work. ${c.trim()}`.slice(0,900),by:'system',owner:r.by,ts:Date.now()});
+ if(s==='impact')save('posts',{id:'rfic'+r.id+me,kind:'auto',item:r.no,text:`Clash on ${r.no} — ${r.subj}: ${pName(me)} says it affects their work. ${c.trim()}`.slice(0,900),by:'system',owner:r.by,ment:[me],ts:Date.now()});
  closeDlg();
 }
 
@@ -1635,10 +1667,26 @@ $('#dlg').addEventListener('submit',e=>{e.preventDefault();const F=e.target;
  if(e.target.id==='editf'){saveEdit();return}if(e.target.id==='tgf'){const key=e.target.dataset.key,d=new FormData(e.target).get('d'),old=COL.targets.find(t=>t.id===sid(key));save('targets',{id:sid(key),item:key,date:d,by:myPid()||'',ts:Date.now()});audit('Target set',key,old&&fd(old.date),fd(d));try{$('#dlg').close()}catch(x){}}});
 
 // ---------- boot
+let restRefresh=null;
 async function initDb(){
  const tm=setTimeout(()=>{if(dbState==='loading'){dbState='off';render()}},10000);
  try{const c=await window.claude?.use('db');if(!c){clearTimeout(tm);dbState='off';render();return}DB=c;
-  COLS.forEach(name=>DB.collection(name).onSnapshot(s=>{clearTimeout(tm);dbState='on';COL[name]=s.docs.map(d=>({...d.data(),id:d.id}));if(!(s.metadata&&s.metadata.fromCache))colLive[name]=true;if(name==='e1'||name==='e2'||name==='xer')rebuild();if(name==='settings'&&READY){applyPlan()}if(name==='people')dmSync();if(name==='acx'||name==='nummap')ACXR.sig='';render()},()=>{}));
+  const onCol=(name,docs,live)=>{clearTimeout(tm);dbState='on';COL[name]=docs.map(d=>({...d.data(),id:d.id}));if(live)colLive[name]=true;if(name==='e1'||name==='e2'||name==='xer')rebuild();if(name==='settings'&&READY){applyPlan()}if(name==='people')dmSync();if(name==='acx'||name==='nummap')ACXR.sig='';render();if(HOSTED){if(name==='people'&&restRefresh)restRefresh();if(name==='people'||name==='members')syncMembers();if(RCC.includes(name)||name==='people')rcBackfill()}};
+  // the manager loads everything; everyone else asks only for what the rules let them read
+  const RESTR=['notes','posts','tasks','updates','actions','just','rfi','chg','members','audit'];
+  COLS.forEach(name=>{if(HOSTED&&RESTR.includes(name))return;DB.collection(name).onSnapshot(s=>onCol(name,s.docs,!(s.metadata&&s.metadata.fromCache)),()=>{})});
+  if(HOSTED){let sig='',un=[],rec=null,em='',own=false;
+   const sub=()=>{const full=own||(rec&&(rec.v?rec.mgr:isMgr()));const pid=rec&&rec.v?rec.pid||'':(rec&&rec.pid)||myPid()||'',sec=rec&&rec.v?rec:(person(pid)?secOf(person(pid)):{});
+    const s2=[full,pid,sec.all,sec.log,JSON.stringify(sec.d||[])].join('|');if(s2===sig)return;sig=s2;un.forEach(f=>{try{f()}catch(e){}});un=[];
+    RESTR.forEach(name=>{let sp=[];
+     if(full)sp=[null];else if(pid){if(['notes','posts','tasks','just'].includes(name))sp=[['rc','array-contains',pid]];else if(name==='updates'||name==='actions')sp=[['who','==',pid]];else if(name==='rfi')sp=sec.all?[null]:[['rc','array-contains',pid]].concat((sec.d||[]).length?[['g','in',sec.d.slice(0,30)]]:[]);else if(name==='chg')sp=sec.log?[null]:[['by','==',pid]]}
+     if(name==='members'&&!full){COL.members=rec?[{...rec,id:em}]:[];colLive.members=true;return}
+     if(!sp.length){onCol(name,[],true);return}
+     const parts=sp.map(()=>null),done=()=>{if(!parts.every(Boolean))return;const m=new Map();parts.forEach(p=>p.docs.forEach(d=>m.set(d.id,d)));onCol(name,[...m.values()],parts.every(p=>p.live))};
+     sp.forEach((q,i)=>{const ref=q?DB.collection(name).where(q[0],q[1],q[2]):DB.collection(name);un.push(ref.onSnapshot(s=>{parts[i]={docs:s.docs,live:!(s.metadata&&s.metadata.fromCache)};done()},()=>{parts[i]={docs:[],live:true};done()}))})})};
+   restRefresh=sub;
+   try{const u=await window.claude.use('user'),m=await u.me();own=!!m.isOwner;em=String(m.email||'').toLowerCase();
+    if(own||!em)sub();else DB.doc('members/'+em).onSnapshot(s=>{rec=s.exists?{...s.data()}:null;sub();render()},()=>{sub()})}catch(e){sub()}}
  }catch(e){clearTimeout(tm);dbState='off';DB=null;render()}
 }
 async function initUser(){try{const u=await window.claude?.use('user');if(!u)return;const m=await u.me();IS_OWNER=!!m.isOwner;ME=m.id;MYEMAIL=m.email;dmSync();render()}catch(e){}}

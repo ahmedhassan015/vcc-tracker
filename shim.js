@@ -53,6 +53,8 @@ function collectionRef(path){
  return {
   onSnapshot(next,error){return fb.store.onSnapshot(c,qs=>next({docs:qs.docs.map(wrapDoc),size:qs.size,empty:qs.empty,metadata:qs.metadata}),e=>error&&error({code:'unavailable',message:String(e.message||e)}))},
   doc(id){const r=fb.store.doc(fs,path,id||fb.store.doc(c).id);return docRef(r)},
+  // filtered listen: only what the security rules let this person read
+  where(f,op,v){const q=fb.store.query(c,fb.store.where(f,op,v));return {onSnapshot(next,error){return fb.store.onSnapshot(q,qs=>next({docs:qs.docs.map(wrapDoc),size:qs.size,empty:qs.empty,metadata:qs.metadata}),e=>error&&error({code:e.code||'unavailable',message:String(e.message||e)}))}}},
   async get(){const qs=await fb.store.getDocs(c);return {docs:qs.docs.map(wrapDoc),size:qs.size,empty:qs.empty,metadata:qs.metadata}}
  };
 }

@@ -1,0 +1,15 @@
+rules_version = '2';
+// Emergency rollback: the rules that were live before 21-12-2026 (any team member reads and writes).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOwner() { return signedIn() && request.auth.token.email.lower() == 'ahmedhassan101193@gmail.com'; }
+    function isMember() { return isOwner() || (signedIn() && exists(/databases/$(database)/documents/members/$(request.auth.token.email.lower()))); }
+    match /members/{email} { allow read: if isMember(); allow write: if isOwner(); }
+    match /dm/{uid} {
+      allow read, write: if isOwner() || (isMember() && request.auth.uid == uid);
+      match /m/{msg} { allow read, write: if isOwner() || (isMember() && request.auth.uid == uid); }
+    }
+    match /{col}/{docId} { allow read, write: if isMember() && col != 'members' && col != 'dm'; }
+  }
+}

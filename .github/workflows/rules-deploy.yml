@@ -1,0 +1,24 @@
+name: Publish security rules
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'secure = strict rules; rollback = put back the old open rules'
+        required: true
+        default: secure
+        type: choice
+        options: [secure, rollback]
+concurrency: { group: rules, cancel-in-progress: false }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: cd rules-test && npm i --no-audit --no-fund --silent firebase-admin@12 >/dev/null
+      - run: node rules-test/deploy.mjs
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODE: ${{ inputs.mode }}

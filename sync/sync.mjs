@@ -57,7 +57,20 @@ const chunkOf = (kind, id) => 'p' + (((s) => { let h = 5381; for (let i = 0; i <
 async function note(id, text, kind = 'sync', to = ['mgr']) {
   const ref = db.collection('notes').doc(id);
   if ((await ref.get()).exists) return; // one notification per problem per day
-  await ref.set({ id, kind, text: String(text).slice(0, 400), item: '', ts: Date.now(), to });
+  await ref.set({ id, kind, text: String(text).slice(0, 400), item: '', ts: Date.now(), to, rc: await rcTo(to) });
+}
+// people who may read a notification (same idea as the app: managers, deputies with the System duty, Document Control)
+let PEOPLE = null;
+async function rcTo(to) {
+  if (!PEOPLE) PEOPLE = (await db.collection('people').get()).docs.map(d => ({ ...d.data(), id: d.id }));
+  const out = new Set();
+  for (const p of PEOPLE) {
+    const mgr = ['Manager', 'Developer'].includes(p.role);
+    let du = p.duties || ({ 'Site Engineer': ['ir'], 'Quantity Surveyor': ['tko'], 'Certificates': ['cert'], 'Document Control': ['ir', 'log'] })[p.role] || [];
+    if (p.duties && !p.dutyV && p.role === 'Document Control' && !du.includes('log')) du = du.concat(['log']);
+    if ((to.includes('mgr') && (mgr || du.includes('sys'))) || (to.includes('log') && (mgr || du.includes('log'))) || to.includes(p.id)) out.add(p.id);
+  }
+  return [...out];
 }
 async function audit(action, item, nw) {
   const id = 'au' + crypto.randomBytes(6).toString('hex');
