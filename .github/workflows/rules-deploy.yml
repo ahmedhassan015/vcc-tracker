@@ -1,13 +1,9 @@
 name: Publish security rules
+# Publishes firestore.rules as they are in the repository. There is deliberately no input:
+# a key that can only start workflows (like the Sync now / cron-job.org keys) cannot weaken the rules.
+# Emergency rollback = commit rules-test/rollback.rules over firestore.rules, then run this.
 on:
-  workflow_dispatch:
-    inputs:
-      mode:
-        description: 'secure = strict rules; rollback = put back the old open rules'
-        required: true
-        default: secure
-        type: choice
-        options: [secure, rollback]
+  workflow_dispatch: {}
 concurrency: { group: rules, cancel-in-progress: false }
 jobs:
   publish:
@@ -21,4 +17,4 @@ jobs:
       - run: node rules-test/deploy.mjs
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
-          MODE: ${{ inputs.mode }}
+          MODE: secure
