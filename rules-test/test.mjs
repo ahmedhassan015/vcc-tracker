@@ -8,7 +8,7 @@ const OWNER = 'ahmedhassan101193@gmail.com';
 const rec = (pid, o = {}) => ({ pid, mgr: false, log: false, all: false, du: [], d: [], pg: ['dash'], v: 2, ...o });
 await env.withSecurityRulesDisabled(async c => {
   const db = c.firestore(), S = (p, d) => setDoc(doc(db, p), d);
-  await S('members/amr@x.com', rec('amr', { d: ['Electrical'], pg: ['dash', 'rfi', 'issues', 'e1', 'e2', 'tasks', 'updates'] }));
+  await S('members/amr@x.com', rec('amr', { d: ['Electrical'], pg: ['dash', 'chat', 'rfi', 'issues', 'e1', 'e2', 'tasks', 'updates'] }));
   await S('members/sad@x.com', rec('sad', { d: ['Mechanical'] }));
   await S('members/civ@x.com', rec('civ', { d: ['Civil', 'Staircase', 'External', 'Utilities'] }));
   await S('members/dc@x.com', rec('dc', { log: true, all: true, du: ['log', 'ir'], pg: ['*'] }));
@@ -168,6 +168,7 @@ await t('chat: receiver rewrites order', W(sad, 'chats/c_m2@x.com__sad@x.com/m/1
 await t('chat: owner copies an old message', W(own, 'chats/c_' + OWNER + '__sad@x.com/m/o1', { id: 'o1', from: 'sad@x.com', kind: 'msg', text: 'old', ts: 1700000000000, mig: true }), true);
 await t('chat: engineer fakes an old message', W(amr, CAS + '/m/o2', { id: 'o2', from: 'sad@x.com', kind: 'msg', text: 'old', ts: 1700000000000, mig: true }), false);
 await t('chat: owner fakes a new message', W(own, 'chats/c_' + OWNER + '__sad@x.com/m/o3', { id: 'o3', from: 'sad@x.com', kind: 'msg', text: 'new', ts: 1900000000000, mig: true }), false);
+await t('chat: person without the Messages page', W(sad, 'chats/c_dc@x.com__sad@x.com', { e: ['dc@x.com', 'sad@x.com'], ts: 1, r: {} }), false);
 await t('chat: stranger', Q(stranger, 'chats', 'e', 'array-contains', 'nobody@x.com'), true, 0);
 
 // ---- not on the team
