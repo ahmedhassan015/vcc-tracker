@@ -61,7 +61,8 @@ function lateMsg(l){const nm=first(pName(l.owner));return {s:`Late: ${l.key} ${l
 function myRole(){const p=person(myPid());if(p&&p.role)return p.role;return IS_OWNER?'Manager':'Viewer'}
 const isMgr=()=>IS_OWNER||myRole()==='Manager'||myRole()==='Developer';
 // the real signed-in user may test the app as someone else; nothing can be saved while doing that
-const canViewAs=()=>(VIEWAS?REAL_OWNER||(person(REAL_PID)||{}).role==='Developer':IS_OWNER||myRole()==='Developer');
+// the Manager role always has the same rights as the owner
+const canViewAs=()=>(VIEWAS?REAL_OWNER||['Manager','Developer'].includes((person(REAL_PID)||{}).role):isMgr());
 function viewAs(pid){if(pid){if(!canViewAs())return;if(!VIEWAS){REAL_OWNER=IS_OWNER;REAL_PID=myPid()}VIEWAS=pid;IS_OWNER=false}else if(VIEWAS){VIEWAS=null;IS_OWNER=REAL_OWNER}scopeSig='';flip=true;location.hash='dash';render();scrollTo(0,0)}
 const isDC=()=>isMgr()||myRole()==='Document Control';
 const myDisc=()=>{const p=person(myPid());return p&&p.d&&p.d.length?p.d:null};
@@ -86,7 +87,7 @@ const ACCESS={
  Planning:['dash','ir','plan','chat','rfi','issues','e1','e2','po','meet','notes','settings'],
  Viewer:['dash','chat','rfi','issues','e1','e2','po','meet','notes','settings']};
 const pagesOf=p=>{if(!p)return null;return Array.isArray(p.pages)?p.pages.concat(['dash','settings']):(ACCESS[p.role]||ACCESS.Viewer)};
-const canSee=r=>{if(IS_OWNER)return true;if(r==='sync'&&canEditLog())return true;const p=person(myPid());const a=p?pagesOf(p):(ACCESS[myRole()]||ACCESS.Viewer);return a==='*'||a.includes(r)};
+const canSee=r=>{if(IS_OWNER||isMgr())return true;if(r==='sync'&&canEditLog())return true;const p=person(myPid());const a=p?pagesOf(p):(ACCESS[myRole()]||ACCESS.Viewer);return a==='*'||a.includes(r)};
 // everyone sees only their own disciplines, except managers, Document Control (log duty) and people the manager lets see everything
 const seesAll=p=>!!p&&(p.allDisc===true||(p.allDisc===undefined&&['Procurement','Planning'].includes(p.role)));
 const scopedMe=()=>!(isMgr()||canEditLog()||seesAll(person(myPid())));
@@ -1412,7 +1413,7 @@ function vPlan(){
  const f=R.filter(r=>(planF.t==='all'||r.type===planF.t)&&(planF.s==='all'||(planF.s==='late'?['Overdue','Start late','Finished late'].includes(r.st):r.st===planF.s))&&(!q||(r.id+' '+r.name).toLowerCase().includes(q)));
  const planners=COL.people.filter(p=>p.role==='Planning');
  const chip=(k,v,l)=>`<button type="button" class="chip ${planF[k]===v?'on':''}" data-planf="${k}" data-v="${v}">${l}</button>`;
- return `<section class="sec"><div class="sh2"><h2>Planning — progress vs P6 baseline</h2><div class="act" style="margin:0"><button type="button" class="btn sm" data-planxls="1">⬇ Export report (.xlsx)</button><button type="button" class="btn sm" data-plancopy="1">Copy summary</button>${IS_OWNER&&planners.length?'<button type="button" class="btn sm" data-plansend="1">Send to planning</button>':''}</div></div>
+ return `<section class="sec"><div class="sh2"><h2>Planning — progress vs P6 baseline</h2><div class="act" style="margin:0"><button type="button" class="btn sm" data-planxls="1">⬇ Export report (.xlsx)</button><button type="button" class="btn sm" data-plancopy="1">Copy summary</button>${isMgr()&&planners.length?'<button type="button" class="btn sm" data-plansend="1">Send to planning</button>':''}</div></div>
  <p class="lead">Each P6 activity is measured from the logs: a shop drawing submittal is done when the drawing is submitted, an approval when it gets A/B, a PO when the PO date is in, a delivery when it is delivered. Baseline: ${esc(XER.proj||XER.file)} · data date ${fd(XER.dataDate)}.${planners.length?'':' Add the planning team in Settings → People with the role “Planning” to link them.'}</p>
  <p class="cnt" id="planmsg">${PLANMSG}</p>
  <div class="grid k6">${kpi('pl1','Activities tracked',nf(R.length),'from the logs','NS')}${kpi('pl2','Overdue',nf(c.Overdue||0),'past planned finish, not complete','D')}${kpi('pl3','Late start',nf(c['Start late']||0),'past planned start, nothing done','C')}${kpi('pl4','In progress',nf(c['In progress']||0),'','UR')}${kpi('pl5','Complete',nf((c.Complete||0)+(c['Finished late']||0)),(c['Finished late']||0)+' finished late','A')}${kpi('pl6','Not due yet',nf(c['Not due']||0),'','NS')}</div>
@@ -1531,7 +1532,7 @@ function tkoRead(){const f=$('#tkof');if(!f)return TKO.lines;const o=Object.from
 async function saveTko(s){const r=COL.ir.find(x=>x.id===TKO.id);if(!r)return;const lines=tkoRead().filter(l=>l.boq);if(s==='done'&&!lines.length){flash('Add at least one quantity line.');return}
  const old=tkoOf(r.id),me=myPid()||'';await save('tko',{...(old||{}),id:r.id,ir:r.no,lines,st:s,ts:Date.now(),by:me});audit('Take-off '+(s==='done'?'done':'saved'),r.no,old?old.st:'',lines.length+' lines');
  if(s==='done'&&(!old||old.st!=='done')){note('tko'+r.id+Date.now(),'sync',`Take-off done for ${r.no} by ${pName(me)} (${lines.length} BOQ lines)`,r.no);
-  if(!IS_OWNER&&ME&&DB){const tx=`Take-off done for ${r.no} — ${r.desc||''}: ${lines.length} BOQ lines.\n${lines.map(l=>`• ${l.boq}: ${q3(l.q)} ${(boqOf(l.boq)||{}).unit||''}`).join('\n')}`.slice(0,4000);if(HOSTED){if(ownerP())c2Send(ownerP().id,{kind:'msg',text:tx}).catch(()=>{})}else DB.collection('dm/'+ME+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'msg',text:tx,ts:Date.now()}).catch(()=>{})}}
+  if(!isMgr()&&ME&&DB){const tx=`Take-off done for ${r.no} — ${r.desc||''}: ${lines.length} BOQ lines.\n${lines.map(l=>`• ${l.boq}: ${q3(l.q)} ${(boqOf(l.boq)||{}).unit||''}`).join('\n')}`.slice(0,4000);if(HOSTED){if(ownerP())c2Send(ownerP().id,{kind:'msg',text:tx}).catch(()=>{})}else DB.collection('dm/'+ME+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'msg',text:tx,ts:Date.now()}).catch(()=>{})}}
  TKO=null;render()}
 
 // ---------- payment certificates
@@ -1572,7 +1573,7 @@ function setLine(n,ir,boq,q){n.lines=n.lines.filter(l=>!(l.ir===ir&&l.boq===boq)
 async function certCreate(f){const o=Object.fromEntries(new FormData(f).entries()),n=+f.dataset.n,prev=certSorted().slice(-1)[0];
  const c={id:'c'+uid(),n,owner:o.owner,from:o.from||'',to:o.to||'',due:o.due||'',st:'Preparing',lines:[],ded:prev?(prev.ded||[]).map(d=>({...d})):[{n:'Retention',t:'%',v:10}],by:myPid()||'',ts:Date.now()};
  await save('cert',c);audit('Certificate #'+n+' started','',"",'prepared by '+pName(o.owner));note('cert'+c.id,'order',`Certificate #${n} started — prepared by ${pName(o.owner)}, due ${fd(o.due)}`,'',['mgr',o.owner]);
- const p=person(o.owner);if(IS_OWNER&&p&&(HOSTED?pEmail(p.id)&&pEmail(p.id)!==MY_EM():p.uid&&p.uid!==ME)&&DB){await (HOSTED?c2Send(p.id,{kind:'order',due:o.due||addDays(TODAY,3),text:`Payment certificate #${n}: ${o.msg||''}`}):DB.collection('dm/'+p.uid+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'order',due:o.due||addDays(TODAY,3),st:'open',text:`Payment certificate #${n}: ${o.msg||''}`,ts:Date.now()})).catch(()=>{})}
+ const p=person(o.owner);if(isMgr()&&p&&(HOSTED?pEmail(p.id)&&pEmail(p.id)!==MY_EM():p.uid&&p.uid!==ME)&&DB){await (HOSTED?c2Send(p.id,{kind:'order',due:o.due||addDays(TODAY,3),text:`Payment certificate #${n}: ${o.msg||''}`}):DB.collection('dm/'+p.uid+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'order',due:o.due||addDays(TODAY,3),st:'open',text:`Payment certificate #${n}: ${o.msg||''}`,ts:Date.now()})).catch(()=>{})}
  SITEMSG=`Certificate #${n} created${p&&p.uid?' and sent to '+p.n+' in Messages':''}.`;CERT={id:c.id};render();
 }
 async function certXls(id){const c=COL.cert.find(x=>x.id===id);if(!c)return;try{await loadXLSX()}catch(e){flash('Could not load the Excel library.');return}const dl=await window.claude?.use('downloads');if(!dl){flash('Downloads are not available in this view.');return}
@@ -1684,7 +1685,7 @@ M.addEventListener('click',e=>{
  if(b=g('[data-dedadd]')){certPatch(n=>n.ded.push({n:'Deduction',t:'%',v:0}));return}
  if(b=g('[data-deddel]')){const i=+b.dataset.deddel;certPatch(n=>n.ded.splice(i,1));return}
  if(b=g('[data-certst]')){const c=COL.cert.find(x=>x.id===CERT.id),st=b.dataset.certst;if(!c)return;clearTimeout(certSave);save('cert',{...c,st,[st.toLowerCase()+'At']:Date.now()});audit('Certificate #'+c.n,'',c.st,st);note('cst'+c.id+st+Date.now(),'order',`Certificate #${c.n} is now ${st}`,'',['mgr',c.owner]);
-  if(st==='Submitted'&&!IS_OWNER&&ME&&DB)(HOSTED?(ownerP()?c2Send(ownerP().id,{kind:'msg',text:`Payment certificate #${c.n} is ready for your review: gross ${money(certTotals(c).gross)}, net ${money(certTotals(c).net)}.`,ts:Date.now()}).catch(()=>{}):Promise.resolve()):DB.collection('dm/'+ME+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'msg',text:`Payment certificate #${c.n} is ready for your review: gross ${money(certTotals(c).gross)}, net ${money(certTotals(c).net)}.`,ts:Date.now()})).catch(()=>{});return}
+  if(st==='Submitted'&&!isMgr()&&ME&&DB)(HOSTED?(ownerP()?c2Send(ownerP().id,{kind:'msg',text:`Payment certificate #${c.n} is ready for your review: gross ${money(certTotals(c).gross)}, net ${money(certTotals(c).net)}.`,ts:Date.now()}).catch(()=>{}):Promise.resolve()):DB.collection('dm/'+ME+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'msg',text:`Payment certificate #${c.n} is ready for your review: gross ${money(certTotals(c).gross)}, net ${money(certTotals(c).net)}.`,ts:Date.now()})).catch(()=>{});return}
  if(b=g('[data-certdel]')){const c=COL.cert.find(x=>x.id===b.dataset.certdel);if(c){del('cert',c.id);audit('Certificate deleted','#'+c.n,'','');CERT=null}return}
  if(b=g('[data-planf]')){planF[b.dataset.planf]=b.dataset.v;render();return}
  if(b=g('[data-planxls]')){planXls();return}
