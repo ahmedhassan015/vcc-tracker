@@ -16,9 +16,10 @@ async function readiness() {
   const emails = new Set(people.map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean));
   const members = (await db.collection('members').get()).docs;
   const noRec = members.filter(m => emails.has(m.id) && m.data().v !== 2).length;
-  let noRc = 0;
-  for (const c of ['notes', 'posts', 'tasks', 'just', 'rfi']) noRc += (await db.collection(c).get()).docs.filter(d => !Array.isArray(d.data().rc)).length;
-  return { noRec, noRc, ok: noRec === 0 && noRc === 0 };
+  let noRc = 0; const per = {};
+  for (const c of ['notes', 'posts', 'tasks', 'just', 'rfi']) { const all = (await db.collection(c).get()).docs; const n = all.filter(d => !Array.isArray(d.data().rc)).length; per[c] = n + '/' + all.length; noRc += n }
+  const recs = members.map(m => m.data()); const memo = `members ${members.length}, people with email ${emails.size}, members on team ${members.filter(m => emails.has(m.id)).length}, with v2 ${recs.filter(r => r.v === 2).length}`;
+  return { noRec, noRc, per, memo, ok: noRec === 0 && noRc === 0 };
 }
 
 if (mode === 'secure') {
@@ -28,7 +29,7 @@ if (mode === 'secure') {
     r = await readiness();
     await status.set({ id: 'rules', mode, waiting: !r.ok, missingRecords: r.noRec, untagged: r.noRc, ts: Date.now() }, { merge: true });
     if (r.ok) break;
-    console.log('not ready yet — waiting for the manager to open the app');
+    console.log('not ready yet — records missing:', r.noRec, '| untagged:', JSON.stringify(r.per), '|', r.memo);
     if (i < tries) await new Promise(ok => setTimeout(ok, 60000));
   }
   if (!r.ok) { console.log('not ready — stopped, nothing changed'); process.exit(1) }
