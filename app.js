@@ -984,12 +984,39 @@ async function softDel(col,id){const x=COL[col].find(y=>y.id===id);if(!x)return;
 function bell(){try{hdrIcons()}catch(e){}const b=$('#bellN');if(!b)return;const rt=readTs(),n=myNotes().filter(x=>x.ts>rt).length;b.textContent=n>99?'99+':n;b.hidden=!n}
 setInterval(()=>{try{hdrIcons()}catch(e){}},30000);
 setTimeout(()=>{const o=document.getElementById('outBtn');if(o){if(!(window.VCC_HOST&&window.VCC_HOST.hosted))o.hidden=true;o.addEventListener('click',e=>{e.preventDefault();if(window.VCC_HOST&&window.VCC_HOST.signOut)window.VCC_HOST.signOut()})}},0);
+// ---------- header: sync starts at once; notifications and messages open a drop-down of what is new
+const NOTE_GO=[[/^(cert|cst)/,'cert'],[/^(mc|mn|mt|mr)/,'meet'],[/^tk/,'tasks'],[/^up/,'updates'],[/^(nm|rp|n|na)[a-z0-9]/,'issues'],[/^(chg|as-)/,'sync'],[/^nj48/,'just']];
+function noteGo(n){const it=n.item&&String(n.item);
+ if(it){const i1=E1.findIndex(x=>x.no===it||x.id===it);if(i1>=0&&['late','just','chg','aconex'].includes(n.kind)){location.hash='e1';setTimeout(()=>detail('e1',i1),150);return}const i2=E2.findIndex(x=>x.id===it||x.t===it||x.no===it);if(i2>=0&&['late','just','chg'].includes(n.kind)){location.hash='e2';setTimeout(()=>detail('e2',i2),150);return}}
+ const m=NOTE_GO.find(([r])=>r.test(n.id||''));const pg=m?m[1]:n.kind==='rfi'?'rfi':n.kind==='just'?'just':n.kind==='sync'||n.kind==='chg'?'sync':n.kind==='late'?'e1':'notes';location.hash=canSee(pg)?pg:'notes'}
+let HPOP='';
+const hpAgo=ts=>{const m=(Date.now()-ts)/6e4;return m<1?'just now':m<60?Math.round(m)+' min':m<1440?Math.round(m/60)+' h':new Date(ts).toLocaleDateString('en-GB',{day:'2-digit',month:'short'})};
+function hpClose(){HPOP='';const p=$('#hpop');if(p){p.hidden=true;p.innerHTML=''}}
+function hpOpen(k){const p=$('#hpop');if(!p)return;if(HPOP===k){hpClose();return}HPOP=k;let h='';
+ if(k==='notes'){const rt=readTs(),all=myNotes().sort((a,b)=>b.ts-a.ts),nw=all.filter(n=>n.ts>rt),show=(nw.length?nw:all).slice(0,15);
+  h=`<h4>Notifications${nw.length?` <span class="cnt" style="margin:0">${nw.length} new</span>`:''}</h4>${show.map(n=>`<button type="button" class="hi ${n.ts>rt?'new':''}" data-hpn="${esc(n.id)}"><span class="dot ${n.ts>rt?'':'o'}"></span><span><span class="tx">${esc(String(n.text||''))}</span><span class="tm">${hpAgo(n.ts)}</span></span></button>`).join('')||'<div class="em">No notifications yet.</div>'}${nw.length?'':(all.length?'<div class="em" style="padding:6px 14px 10px">Nothing new — showing the latest.</div>':'')}<button type="button" class="ft" data-hpgo="notes">See all notifications</button>`;
+  setTimeout(()=>{try{localStorage.setItem('vcc-read-'+(ME||'x'),Date.now())}catch(e){}bell()},1200)}
+ else{const me=MY_EM(),rows=Object.values(C2.th).map(T=>{const other=(T.e||[]).find(x=>x!==me)||'',pid=emPid(other);return {T,pid,u:c2Unread(T.id)}}).filter(r=>r.pid&&r.T.last).sort((a,b)=>(b.u?1:0)-(a.u?1:0)||(b.T.ts||0)-(a.T.ts||0)).slice(0,12),nu=rows.filter(r=>r.u).length;
+  h=`<h4>Messages${nu?` <span class="cnt" style="margin:0">${nu} unread</span>`:''}</h4>${rows.map(r=>`<button type="button" class="hi ${r.u?'new':''}" data-hpc="${esc(r.pid)}"><span class="dot ${r.u?'':'o'}"></span><span style="flex:1;min-width:0"><span style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">${esc(pName(r.pid))}</b>${r.u?`<span class="tag" style="background:var(--brand);color:#3a1a00;height:20px;min-width:20px">${r.u}</span>`:''}</span><span class="tx" style="-webkit-line-clamp:2;${r.u?'font-weight:700':''}">${r.T.last.from===me?'You: ':''}${esc(String(r.T.last.text||''))}</span><span class="tm">${hpAgo(r.T.last.ts||r.T.ts)}</span></span></button>`).join('')||'<div class="em">No conversations yet.</div>'}<button type="button" class="ft" data-hpgo="chat">Open messages</button>`}
+ p.innerHTML=h;p.hidden=false}
+document.addEventListener('click',e=>{const T=e.target;
+ const hp=T.closest('#hpop');
+ if(hp){const b=T.closest('button');if(!b)return;
+  if(b.dataset.hpn!==undefined){const n=COL.notes.find(x=>x.id===b.dataset.hpn);hpClose();if(n)noteGo(n);return}
+  if(b.dataset.hpc!==undefined){chatSel=b.dataset.hpc;chatOpen=true;hpClose();if(route()==='chat')render();else location.hash='chat';return}
+  if(b.dataset.hpgo){hpClose();if(route()===b.dataset.hpgo)render();else location.hash=b.dataset.hpgo;return}return}
+ if(T.closest('#syncDot')){e.preventDefault();hpClose();if(!HOSTED)return;if(canEditLog()&&!VIEWAS){syncNow();setTimeout(hdrIcons,50)}else{const s=COL.settings.find(x=>x.id==='autosync');flash(s&&s.lastOk?'Last update from the Excel logs '+hpAgo(s.lastOk)+' ago. It syncs automatically.':'Not synced yet.')}return}
+ if(T.closest('#bellBtn')){e.preventDefault();hpOpen('notes');return}
+ if(T.closest('#chatBtn')){e.preventDefault();if(!HOSTED||VIEWAS){location.hash='chat';return}hpOpen('chat');return}
+ if(HPOP)hpClose()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&HPOP)hpClose()});
+window.addEventListener('hashchange',()=>{if(HPOP)hpClose()});
 // header: unread messages and the OneDrive sync light (green = synced in the last hour, amber = late, red = problem)
 function hdrIcons(){const m=$('#msgN');if(m){const n=canSee('chat')?unreadAll():0;m.textContent=n>99?'99+':n;m.hidden=!n}
  const d=$('#syncDot');if(!d)return;const s=COL.settings.find(x=>x.id==='autosync');if(!s){d.hidden=true;return}d.hidden=false;
  const mins=(Date.now()-(s.lastOk||0))/6e4,err=!(s.e1||{}).ok||!(s.e2||{}).ok,run=(Date.now()-(s.lastRun||0))/6e4;
  const st=err?'bad':(mins>75||run>75)?'warn':'ok',ago=m=>m<1?'just now':m<60?Math.round(m)+' min ago':Math.round(m/60)+' h ago';
- d.querySelector('i').className=st;d.title=st==='ok'?'Synced with OneDrive '+ago(mins):st==='warn'?'Last sync '+ago(mins)+' — late':'Sync problem — tap to see';d.setAttribute('aria-label',d.title)}
+ d.querySelector('i').className=st;{const r=syncReq&&syncReq();d.classList.toggle('spin',!!(r&&r.ts>(s.lastRun||0)&&Date.now()-r.ts<5*6e4)||Date.now()-syncBusy<4000)}d.title=st==='ok'?'Synced with OneDrive '+ago(mins):st==='warn'?'Last sync '+ago(mins)+' — late':'Sync problem — tap to see';d.setAttribute('aria-label',d.title)}
 function vNotes(){
  const rt=readTs(),ks=['all','late','rfi','just','order','sync'],a=myNotes().sort((x,y)=>y.ts-x.ts).filter(n=>nFilter==='all'||n.kind===nFilter).slice(0,200);
  setTimeout(()=>{try{localStorage.setItem('vcc-read-'+(ME||'x'),Date.now())}catch(e){}bell()},1500);
@@ -1024,7 +1051,7 @@ async function syncNow(){if(!HOSTED||!DB)return;if(!canEditLog()){flash('Only Do
  let key='';try{const d=await DB.collection('secrets').doc('gh').get();key=d.exists?String((d.data()||{}).token||''):''}catch(e){}
  if(!key){syncBusy=0;flash(isMgr()?'Add the GitHub key first: Sources & sync → "Sync now" button.':'The manager has not added the GitHub key yet.');return}
  try{const res=await fetch('https://api.github.com/repos/'+GH_REPO+'/actions/workflows/sync.yml/dispatches',{method:'POST',headers:{Authorization:'Bearer '+key,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'},body:JSON.stringify({ref:'main'})});
-  if(res.status===204){await save('settings',{id:'syncreq',ts:Date.now(),by:myPid()||''});flash('Sync started — the logs update in about a minute.');render();return}
+  if(res.status===204){await save('settings',{id:'syncreq',ts:Date.now(),by:myPid()||''});setTimeout(hdrIcons,100);flash('Sync started — the logs update in about a minute.');render();return}
   syncBusy=0;flash(res.status===401||res.status===403?'GitHub refused the key (expired or without Actions permission). The manager can add a new one in Sources & sync.':'GitHub did not accept the request ('+res.status+'). Try again in a minute.')}
  catch(e){syncBusy=0;flash('Could not reach GitHub — check your connection.')}}
 function syncNowBox(){if(!HOSTED||!canEditLog())return '';const r=syncReq(),s=COL.settings.find(x=>x.id==='autosync')||{},run=r&&r.ts>(s.lastRun||0)&&Date.now()-r.ts<10*6e4;
@@ -1651,7 +1678,6 @@ M.addEventListener('click',e=>{
  if(b=g('[data-oack]')){setOrder(b.dataset.oack,'ack');return}
  if(b=g('[data-odone]')){setOrder(b.dataset.odone,'done');return}
  if(g('[data-syncnow]')){syncNow();return}
- if(T.closest('#syncDot')&&HOSTED&&canEditLog()&&!VIEWAS){syncNow()}
  if(g('[data-ghdel]')){if(confirm('Remove the GitHub key? The Sync now button stops working until a new key is added.')){DB.collection('secrets').doc('gh').delete().catch(()=>{});save('settings',{id:'ghkey',set:false,on:TODAY,by:myPid()||''});flash('Key removed.')}return}
  if(b=g('[data-c2ack]')){const [i,m]=b.dataset.c2ack.split('|');c2SetOrder(i,m,'ack');return}
  if(b=g('[data-c2done]')){const [i,m]=b.dataset.c2done.split('|');c2SetOrder(i,m,'done');return}
