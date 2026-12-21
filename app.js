@@ -96,8 +96,9 @@ const SECV=2,OWNER_EMAIL=String((window.VCC_CONFIG||{}).ownerEmail||'').toLowerC
 const discX=d=>{const a=(d||[]).slice();if(a.includes('Civil'))['Staircase','External','Utilities'].forEach(g=>{if(!a.includes(g))a.push(g)});return a};
 function secOf(p){const mgr=['Manager','Developer'].includes(p.role),du=dutiesOf(p).slice(),log=mgr||du.includes('log'),pg=pagesOf(p)||[];return {pid:p.id,mgr,log,all:mgr||log||seesAll(p),du,d:discX(p.d),pg:pg==='*'?['*']:pg.slice(),v:SECV}}
 const secEq=(a,b)=>['pid','mgr','log','all','v'].every(k=>a[k]===b[k])&&['du','d','pg'].every(k=>JSON.stringify(a[k]||[])===JSON.stringify(b[k]||[]));
-let memBusy=false,memAgain=false;
-async function syncMembers(){if(!HOSTED||!DB||VIEWAS||!isMgr()||!colLive.people||!colLive.members)return;if(memBusy){memAgain=true;return}memBusy=true;try{
+let memBusy=false,memAgain=false,ownFix=false;
+async function syncMembers(){if(!HOSTED||!DB||VIEWAS||!isMgr()||!colLive.people||!colLive.members)return;
+ if(IS_OWNER&&OWNER_EMAIL&&!ownFix&&!COL.people.some(p=>lowE(p.email)===OWNER_EMAIL)){const q=person(myPid());if(q&&!lowE(q.email)){ownFix=true;await save('people',{...q,email:OWNER_EMAIL,emailTs:Date.now()});audit('Owner email added to own row',q.n,'',OWNER_EMAIL);return}}if(memBusy){memAgain=true;return}memBusy=true;try{
  const want={};COL.people.slice().sort((a,b)=>(a.emailTs||0)-(b.emailTs||0)||(a.order||0)-(b.order||0)).forEach(p=>{if(!p.id)return;const em=String(p.email||'').trim().toLowerCase();if(em)want[em]=secOf(p)});
  // only logins the manager created get a record — typing an email never opens access by itself
  for(const m of COL.members.slice()){const r=want[m.id];if(r){if(!secEq(m,r))await DB.collection('members').doc(m.id).set({...m,...r,id:m.id,secTs:Date.now()})}
@@ -1224,7 +1225,7 @@ function c2Sync(){const me=MY_EM();if(!HOSTED||!DB||!me||VIEWAS||c2On===me)retur
 const c2H=id=>(((C2.th[id]||{}).h||{})[MY_EM()])||0;
 const c2Msgs=id=>(C2.msgs[id]||[]).filter(m=>m.ts>c2H(id));
 const c2Last=T=>T&&T.last&&T.last.ts>c2H(T.id)?T.last:null;
-const c2Thread=pid=>{const e=pEmail(pid),me=MY_EM();return e&&me&&e!==me?cidOf(e,me):null};
+const c2Thread=pid=>{const me=MY_EM();if(!me)return null;const ex=Object.values(C2.th).filter(T=>emPid((T.e||[]).find(x=>x!==me))===pid).sort((a,b)=>(b.ts||0)-(a.ts||0))[0];if(ex)return ex.id;const e=pEmail(pid);return e&&e!==me?cidOf(e,me):null};
 function c2Unread(id){const T=C2.th[id],me=MY_EM();if(!T)return 0;const r=Math.max(((T.r||{})[me])||0,c2Mark[id]||0);return c2Msgs(id).filter(m=>m.from!==me&&m.ts>r).length}
 const c2UnreadAll=()=>Object.keys(C2.th).reduce((a,id)=>a+c2Unread(id),0);
 function c2Read(id){const T=C2.th[id];if(!T||!C2.live[id]||!c2Unread(id))return;const now=Date.now();c2Mark[id]=now;DB.collection('chats').doc(id).set({...T,r:{...(T.r||{}),[MY_EM()]:now}}).catch(()=>{})}
