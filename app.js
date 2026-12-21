@@ -1082,10 +1082,10 @@ function waNotify(pid,text){const p=person(pid);if(!p)return '';const w=waNum(p.
 function dmSubscribe(uid){if(!DB||!uid||DMS[uid])return;DMS[uid]={msgs:[],meta:{},live:false};
  DB.collection('dm/'+uid+'/m').onSnapshot(s=>{DMS[uid].msgs=s.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>a.ts-b.ts);DMS[uid].live=!(s.metadata&&s.metadata.fromCache);render()},()=>{});
  DB.doc('dm/'+uid).onSnapshot(s=>{DMS[uid].meta=s.exists?{...s.data()}:{};render()},()=>{})}
-function dmSync(){if(!DB||!ME)return;if(HOSTED&&colLive.people){const p=person(myPid());if(p&&!IS_OWNER&&p.uid!==ME)save('people',{...p,uid:ME})}if(IS_OWNER)COL.people.filter(p=>p.uid&&p.uid!==ME).forEach(p=>dmSubscribe(p.uid));else dmSubscribe(ME)}
+function dmSync(){if(!DB||!ME)return;if(HOSTED&&colLive.people){const p=person(myPid());if(p&&!IS_OWNER&&p.uid!==ME&&!VIEWAS)save('people',{...p,uid:ME})}if(HOSTED){c2Sync();if(IS_OWNER&&colLive.people)setTimeout(c2Migrate,3000);return}if(IS_OWNER)COL.people.filter(p=>p.uid&&p.uid!==ME).forEach(p=>dmSubscribe(p.uid));else dmSubscribe(ME)}
 const threadOf=pid=>{const p=person(pid);return p&&p.uid?DMS[p.uid]:null};
 function unreadIn(uid){const T=DMS[uid];if(!T)return 0;const k=IS_OWNER?'mgrRead':'memRead',r=Math.max(T.meta[k]||0,readMark[uid+k]||0);return T.msgs.filter(m=>m.from!==ME&&m.ts>r).length}
-function unreadAll(){if(!ME)return 0;if(IS_OWNER)return COL.people.filter(p=>p.uid&&p.uid!==ME).reduce((a,p)=>a+unreadIn(p.uid),0);return unreadIn(ME)}
+function unreadAll(){if(HOSTED)return c2UnreadAll();if(!ME)return 0;if(IS_OWNER)return COL.people.filter(p=>p.uid&&p.uid!==ME).reduce((a,p)=>a+unreadIn(p.uid),0);return unreadIn(ME)}
 function markRead(uid){const T=DMS[uid];if(!T||!T.live||!unreadIn(uid))return;const k=IS_OWNER?'mgrRead':'memRead',now=Date.now();readMark[uid+k]=now;DB.doc('dm/'+uid).set({...T.meta,[k]:now}).catch(()=>{})}
 function statusText(pid){
  const p=person(pid);if(!p)return '';const nm=first(p.n),lines=[`${nm}, here is your status for ${fd(TODAY)}:`];
@@ -1114,7 +1114,7 @@ function composer(pid){
  return `${bar}<div class="chips" style="margin-top:12px">${modes.map(([k,l])=>`<button type="button" class="chip ${chatMode===k?'on':''}" data-cmode="${k}">${l}</button>`).join('')}</div>
  <form class="f" id="chatf" data-pid="${esc(pid)}" style="margin:0"><label class="w">${chatMode==='order'?'What needs to be done':chatMode==='status'?'Status (edit before sending)':'Message'}<textarea name="text" required maxlength="4000" style="height:${chatMode==='status'?'220px':'90px'}">${esc(pre)}</textarea></label>${chatMode==='order'?`<label>Due<input type="date" name="due" value="${addDays(TODAY,2)}" required></label>`:''}<div style="align-self:end;display:flex;gap:10px;align-items:center"><button class="btn r" type="submit">Send</button><span class="cnt">${chatMode==='status'?'Shift+Enter or Send':'Enter to send · Shift+Enter for a new line'}</span></div></form>`;
 }
-function vChat(){
+function vChat(){if(HOSTED)return vChat2();
  if(dbState!=='on')return `<section class="sec"><h2>Messages</h2>${dbNote()}</section>`;
  if(!ME)return `<section class="sec"><h2>Messages</h2><div class="msg">Sign in to Claude to use messages.</div></section>`;
  const intro='<p class="lead">Private: only you and the other person can read a conversation.</p>';
@@ -1139,6 +1139,61 @@ async function sendDM(pid,o){
 }
 async function setOrder(id,st){const uid=ME,T=DMS[uid];if(!T)return;const m=T.msgs.find(x=>x.id===id);if(!m)return;try{await DB.collection('dm/'+uid+'/m').doc(id).set({...m,st,[st+'At']:Date.now()})}catch(e){flash('Could not update.')}}
 const uid_=uid;
+
+// ---------- Messages (hosted): Messenger-style — every two team members have their own private thread.
+// chats/{c_<emailA>__<emailB>} holds the two emails; Firebase lets only those two read it — not even the manager.
+const MY_EM=()=>String(MYEMAIL||'').toLowerCase();
+const pEmail=pid=>{const p=person(pid);if(!p)return '';const e=String(p.email||'').trim().toLowerCase();if(e)return e;const o=ownerP();return o&&o.id===pid&&OWNER_EMAIL?OWNER_EMAIL:''};
+const emPid=e=>{e=String(e||'').toLowerCase();const p=COL.people.find(q=>String(q.email||'').trim().toLowerCase()===e);if(p)return p.id;const o=ownerP();return e===OWNER_EMAIL&&o?o.id:''};
+const cidOf=(a,b)=>{const s=[a,b].sort();return 'c_'+s[0]+'__'+s[1]};
+const C2={th:{},msgs:{},live:{},un:{}};let c2On='',c2Mark={};
+function c2Sync(){const me=MY_EM();if(!HOSTED||!DB||!me||VIEWAS||c2On===me)return;c2On=me;
+ DB.collection('chats').where('e','array-contains',me).onSnapshot(s=>{s.docs.forEach(d=>{const id=d.id;C2.th[id]={...d.data(),id};if(!C2.un[id])C2.un[id]=DB.collection('chats/'+id+'/m').onSnapshot(q=>{C2.msgs[id]=q.docs.map(x=>({...x.data(),id:x.id})).sort((a,b)=>a.ts-b.ts);C2.live[id]=!(q.metadata&&q.metadata.fromCache);render()},()=>{})});render()},()=>{});
+ if(IS_OWNER)setTimeout(c2Migrate,4000)}
+const c2Thread=pid=>{const e=pEmail(pid),me=MY_EM();return e&&me&&e!==me?cidOf(e,me):null};
+function c2Unread(id){const T=C2.th[id],me=MY_EM();if(!T)return 0;const r=Math.max(((T.r||{})[me])||0,c2Mark[id]||0);return (C2.msgs[id]||[]).filter(m=>m.from!==me&&m.ts>r).length}
+const c2UnreadAll=()=>Object.keys(C2.th).reduce((a,id)=>a+c2Unread(id),0);
+function c2Read(id){const T=C2.th[id];if(!T||!C2.live[id]||!c2Unread(id))return;const now=Date.now();c2Mark[id]=now;DB.collection('chats').doc(id).set({...T,r:{...(T.r||{}),[MY_EM()]:now}}).catch(()=>{})}
+async function c2Ensure(pid){const e=pEmail(pid),me=MY_EM();if(!e||!me||e===me)throw new Error('no email');const id=cidOf(e,me);if(!C2.th[id]){const s=[e,me].sort(),d={id,e:s,ts:Date.now(),r:{}};await DB.collection('chats').doc(id).set(d);C2.th[id]=d}return id}
+async function c2Send(pid,m){const id=await c2Ensure(pid);const me=MY_EM(),mid='x'+uid(),msg={id:mid,from:me,kind:m.kind||'msg',text:String(m.text||'').slice(0,4000),ts:Date.now(),...(m.kind==='order'?{due:m.due||addDays(TODAY,2),st:'open'}:{})};
+ await DB.collection('chats/'+id+'/m').doc(mid).set(msg);const T=C2.th[id]||{};DB.collection('chats').doc(id).set({...T,id,last:{text:msg.text.slice(0,120),from:me,ts:msg.ts,kind:msg.kind},ts:msg.ts,r:{...(T.r||{}),[me]:msg.ts}}).catch(()=>{});return msg}
+async function c2SetOrder(id,mid,st){const m=(C2.msgs[id]||[]).find(x=>x.id===mid);if(!m)return;try{await DB.collection('chats/'+id+'/m').doc(mid).set({...m,st,[st+'At']:Date.now()})}catch(e){flash('Could not update.')}}
+// the owner's earlier conversations (manager ↔ each person) are copied into the new threads once
+let c2Mig=false;
+async function c2Migrate(){if(c2Mig||!IS_OWNER||VIEWAS||!colLive.people)return;c2Mig=true;const me=MY_EM();
+ for(const p of COL.people){if(!p.uid||p.uid===ME)continue;const e=pEmail(p.id);if(!e||e===me)continue;const id=cidOf(e,me);if(C2.th[id]&&C2.th[id].mig)continue;
+  try{const q=await DB.collection('dm/'+p.uid+'/m').get(),ms=q.docs.map(d=>({...d.data(),id:d.id}));if(!ms.length)continue;if(!C2.th[id])await c2Ensure(p.id);let last=null;
+   for(const m of ms){const nm={...m,from:m.from===ME?me:e,mig:true};delete nm.fu;await DB.collection('chats/'+id+'/m').doc(m.id).set(nm);if(!last||m.ts>last.ts)last=nm}
+   const T=C2.th[id]||{};await DB.collection('chats').doc(id).set({...T,id,mig:true,...(last&&!(T.last&&T.last.ts>last.ts)?{last:{text:String(last.text||'').slice(0,120),from:last.from,ts:last.ts,kind:last.kind||'msg'},ts:last.ts}:{})})}catch(x){}}}
+function c2Bubble(m,id,pid){const me=MY_EM(),mine=m.from===me,who=mine?'You':first(pName(emPid(m.from)||pid));
+ const kindTag=m.kind==='order'?`<span class="pill" style="background:color-mix(in srgb,var(--brand) 20%,transparent)">Order · due ${fd(m.due)} · ${m.st==='done'?'✓ Done':m.st==='ack'?'Acknowledged':'Open'}</span>`:m.kind==='status'?'<span class="pill">Status</span>':'';
+ const act=m.kind==='order'&&!mine&&m.st!=='done'?`<div class="act" style="margin-top:6px">${m.st!=='ack'?`<button type="button" data-c2ack="${esc(id+'|'+m.id)}">Acknowledge</button>`:''}<button type="button" data-c2done="${esc(id+'|'+m.id)}">Mark done</button></div>`:'';
+ return `<div style="display:flex;justify-content:${mine?'flex-end':'flex-start'};margin:8px 0"><div style="max-width:min(560px,85%);background:${mine?'color-mix(in srgb,var(--pri) 10%,var(--card))':'var(--soft)'};border:1px solid var(--line);border-radius:14px;padding:9px 12px;${m.kind==='order'?'border-inline-start:4px solid var(--brand)':''}"><div class="cnt" style="margin:0 0 3px">${esc(who)} · ${new Date(m.ts).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})} ${kindTag}</div><div style="white-space:pre-wrap;font-size:14.5px">${refLinks(m.text)}</div>${act}</div></div>`}
+function c2Composer(pid){
+ const bar=lastSent&&lastSent.pid===pid?`<div class="msg" style="margin:12px 0 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>✓ Sent.</span>${waNotify(pid,lastSent.text)}<button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-wadismiss="1">Dismiss</button></div>`:'';
+ const modes=isMgr()?[['msg','Message'],['status','Discipline status'],['order','Order']]:[['msg','Message']];if(!modes.some(x=>x[0]===chatMode))chatMode='msg';
+ const pre=chatMode==='status'?statusText(pid):'';
+ return `${bar}${modes.length>1?`<div class="chips" style="margin-top:12px">${modes.map(([k,l])=>`<button type="button" class="chip ${chatMode===k?'on':''}" data-cmode="${k}">${l}</button>`).join('')}</div>`:''}
+ <form class="f" id="chatf" data-pid="${esc(pid)}" style="margin:${modes.length>1?0:'12px 0 0'}"><label class="w">${chatMode==='order'?'What needs to be done':chatMode==='status'?'Status (edit before sending)':'Message'}<textarea name="text" required maxlength="4000" style="height:${chatMode==='status'?'220px':'90px'}">${esc(pre)}</textarea></label>${chatMode==='order'?`<label>Due<input type="date" name="due" value="${addDays(TODAY,2)}" required></label>`:''}<div style="align-self:end;display:flex;gap:10px;align-items:center"><button class="btn r" type="submit">Send</button><span class="cnt">${chatMode==='status'?'Shift+Enter or Send':'Enter to send · Shift+Enter for a new line'}</span></div></form>`}
+function vChat2(){
+ if(dbState!=='on')return `<section class="sec"><h2>Messages</h2>${dbNote()}</section>`;
+ const intro='<p class="lead">Private, like Messenger: each conversation can be read only by the two people in it — nobody else, the manager included.</p>';
+ if(VIEWAS)return `<section class="sec"><h2>Messages</h2>${intro}<div class="msg">Messages are private, so they are hidden while you view the app as someone else.</div></section>`;
+ const me=MY_EM(),mine=myPid();if(!me)return `<section class="sec"><h2>Messages</h2>${intro}${dbNote()}</section>`;
+ const lastTs=p=>{const id=c2Thread(p.id);return id&&C2.th[id]?(C2.th[id].ts||0):0};
+ const people=PPL().filter(p=>p.id!==mine&&pEmail(p.id)!==me).sort((a,b)=>lastTs(b)-lastTs(a)||(a.order||99)-(b.order||99));
+ if(!chatSel||!people.some(p=>p.id===chatSel))chatSel=(people[0]||{}).id;
+ const sel=person(chatSel),sid=sel?c2Thread(sel.id):null;if(sid&&C2.th[sid])setTimeout(()=>c2Read(sid),400);
+ const list=people.map(p=>{const id=c2Thread(p.id),T=id&&C2.th[id],u=id?c2Unread(id):0,last=T&&T.last,ms=id?C2.msgs[id]||[]:[],oo=ms.filter(m=>m.kind==='order'&&m.st!=='done').length;
+  return `<button type="button" data-chatsel="${esc(p.id)}" style="display:block;width:100%;text-align:start;border:0;border-bottom:1px solid var(--line);background:${p.id===chatSel?'var(--soft)':'transparent'};padding:10px 12px;${p.id===chatSel?'box-shadow:inset 3px 0 0 var(--brand)':''}"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">${esc(p.n)}</b>${u?`<span class="tag" style="background:var(--brand);color:#3a1a00;height:22px;min-width:22px">${u}</span>`:''}</div><div class="cnt" style="margin:2px 0 0">${esc(p.title||p.role)}${oo?` · ${oo} open order${oo>1?'s':''}`:''}${id?'':' · no login yet'}</div>${last?`<div class="cnt" style="margin:2px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${u?'font-weight:700;color:var(--ink)':''}">${last.from===me?'You: ':''}${esc(String(last.text||'').slice(0,70))}</div>`:''}</button>`}).join('');
+ let right='';
+ if(!sel)right='<p class="cnt">No one else on the team yet.</p>';
+ else if(!sid)right=`<h3>${esc(sel.n)}</h3><div class="msg">${esc(first(sel.n))} has no login yet (the manager adds their email and creates the login in Settings → People). Meanwhile you can reach them outside the app:</div>${contactBtns(sel.id,'Message from the Technical Office',`Dear ${first(sel.n)},\n\n`)||'<p class="cnt">No WhatsApp or email saved yet.</p>'}`;
+ else{const ms=C2.msgs[sid]||[];right=`<div class="sh2"><h3>${esc(sel.n)} <span class="cnt">· ${esc(sel.title||sel.role)}</span></h3>${contactBtns(sel.id,'Message from the Technical Office',`Dear ${first(sel.n)},\n\n`)}</div><div id="thread" style="max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px 12px;background:var(--bg)">${ms.length?ms.map(m=>c2Bubble(m,sid,sel.id)).join(''):'<p class="cnt">No messages yet. Say hello.</p>'}</div>${c2Composer(sel.id)}`}
+ return `<section class="sec"><h2>Messages</h2>${intro}<div class="grid chatg ${chatOpen?'open':''}" style="grid-template-columns:minmax(0,280px) minmax(0,1fr);gap:14px;align-items:start"><div class="card lst" style="padding:0;overflow:hidden">${list||'<p class="cnt" style="padding:12px">No team members yet.</p>'}</div><div class="card thr"><button type="button" class="btn sm mback" data-chatback="1" style="background:var(--NS);color:var(--ink);margin-bottom:10px">← All conversations</button>${right}</div></div></section>`}
+async function c2SendForm(pid,o){const tx=(o.text||'').trim();if(!tx||!DB)return;const kind=isMgr()?chatMode:'msg';
+ try{await c2Send(pid,{kind,text:tx,due:o.due});chatMode='msg';lastSent={pid,text:(kind==='order'?'ORDER (due '+fd(o.due)+'): ':'')+tx};const y=scrollY;flip=true;render();scrollTo(0,y);setTimeout(()=>{const t=$('#thread');if(t)t.scrollTop=t.scrollHeight;const ta=$('#chatf textarea');if(ta)ta.focus({preventScroll:true})},50)}catch(e){flash('Message not sent — '+(e.message==='no email'?'this person has no login yet.':'check your connection.'))}}
+
 
 // ---------- RFIs: raised by anyone, with the other disciplines / people it may clash with
 const RFIST=['Open','Answered','Closed'];
@@ -1299,8 +1354,8 @@ async function planXls(){
  const name=`Schedule status vs P6 baseline ${TODAY}.xlsx`;try{await dl.save({filename:name,data:new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})])});audit('Planning report exported',name,'','','export')}catch(e){if(e&&e.code!=='declined')flash('The file could not be saved here.')}
 }
 async function planSend(){
- const R=planRows(),tx=planSummary(R),ps=COL.people.filter(p=>p.role==='Planning'&&p.uid);if(!ps.length){flash('No planning member has signed in yet.');return}
- for(const p of ps){await DB.collection('dm/'+p.uid+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'status',text:tx.slice(0,4000),ts:Date.now()})}
+ const R=planRows(),tx=planSummary(R),ps=COL.people.filter(p=>p.role==='Planning'&&(HOSTED?pEmail(p.id)&&pEmail(p.id)!==MY_EM():p.uid));if(!ps.length){flash('No planning member has a login yet.');return}
+ for(const p of ps){if(HOSTED){try{await c2Send(p.id,{kind:'status',text:tx})}catch(e){}}else await DB.collection('dm/'+p.uid+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'status',text:tx.slice(0,4000),ts:Date.now()})}
  audit('Planning report sent',ps.map(p=>p.n).join(', '),'','');PLANMSG='✓ Sent in Messages to '+ps.map(p=>esc(p.n)).join(', ')+'. '+ps.map(p=>waNotifyText(p.id,'The schedule status report is waiting for you in Messages.')).join(' ');render();
 }
 
@@ -1401,7 +1456,7 @@ function tkoRead(){const f=$('#tkof');if(!f)return TKO.lines;const o=Object.from
 async function saveTko(s){const r=COL.ir.find(x=>x.id===TKO.id);if(!r)return;const lines=tkoRead().filter(l=>l.boq);if(s==='done'&&!lines.length){flash('Add at least one quantity line.');return}
  const old=tkoOf(r.id),me=myPid()||'';await save('tko',{...(old||{}),id:r.id,ir:r.no,lines,st:s,ts:Date.now(),by:me});audit('Take-off '+(s==='done'?'done':'saved'),r.no,old?old.st:'',lines.length+' lines');
  if(s==='done'&&(!old||old.st!=='done')){note('tko'+r.id+Date.now(),'sync',`Take-off done for ${r.no} by ${pName(me)} (${lines.length} BOQ lines)`,r.no);
-  if(!IS_OWNER&&ME&&DB)DB.collection('dm/'+ME+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'msg',text:`Take-off done for ${r.no} — ${r.desc||''}: ${lines.length} BOQ lines.\n${lines.map(l=>`• ${l.boq}: ${q3(l.q)} ${(boqOf(l.boq)||{}).unit||''}`).join('\n')}`.slice(0,4000),ts:Date.now()}).catch(()=>{})}
+  if(!IS_OWNER&&ME&&DB){const tx=`Take-off done for ${r.no} — ${r.desc||''}: ${lines.length} BOQ lines.\n${lines.map(l=>`• ${l.boq}: ${q3(l.q)} ${(boqOf(l.boq)||{}).unit||''}`).join('\n')}`.slice(0,4000);if(HOSTED){if(ownerP())c2Send(ownerP().id,{kind:'msg',text:tx}).catch(()=>{})}else DB.collection('dm/'+ME+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'msg',text:tx,ts:Date.now()}).catch(()=>{})}}
  TKO=null;render()}
 
 // ---------- payment certificates
@@ -1442,7 +1497,7 @@ function setLine(n,ir,boq,q){n.lines=n.lines.filter(l=>!(l.ir===ir&&l.boq===boq)
 async function certCreate(f){const o=Object.fromEntries(new FormData(f).entries()),n=+f.dataset.n,prev=certSorted().slice(-1)[0];
  const c={id:'c'+uid(),n,owner:o.owner,from:o.from||'',to:o.to||'',due:o.due||'',st:'Preparing',lines:[],ded:prev?(prev.ded||[]).map(d=>({...d})):[{n:'Retention',t:'%',v:10}],by:myPid()||'',ts:Date.now()};
  await save('cert',c);audit('Certificate #'+n+' started','',"",'prepared by '+pName(o.owner));note('cert'+c.id,'order',`Certificate #${n} started — prepared by ${pName(o.owner)}, due ${fd(o.due)}`,'',['mgr',o.owner]);
- const p=person(o.owner);if(IS_OWNER&&p&&p.uid&&p.uid!==ME&&DB){await DB.collection('dm/'+p.uid+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'order',due:o.due||addDays(TODAY,3),st:'open',text:`Payment certificate #${n}: ${o.msg||''}`,ts:Date.now()}).catch(()=>{})}
+ const p=person(o.owner);if(IS_OWNER&&p&&(HOSTED?pEmail(p.id)&&pEmail(p.id)!==MY_EM():p.uid&&p.uid!==ME)&&DB){await (HOSTED?c2Send(p.id,{kind:'order',due:o.due||addDays(TODAY,3),text:`Payment certificate #${n}: ${o.msg||''}`}):DB.collection('dm/'+p.uid+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'order',due:o.due||addDays(TODAY,3),st:'open',text:`Payment certificate #${n}: ${o.msg||''}`,ts:Date.now()})).catch(()=>{})}
  SITEMSG=`Certificate #${n} created${p&&p.uid?' and sent to '+p.n+' in Messages':''}.`;CERT={id:c.id};render();
 }
 async function certXls(id){const c=COL.cert.find(x=>x.id===id);if(!c)return;try{await loadXLSX()}catch(e){flash('Could not load the Excel library.');return}const dl=await window.claude?.use('downloads');if(!dl){flash('Downloads are not available in this view.');return}
@@ -1550,7 +1605,7 @@ M.addEventListener('click',e=>{
  if(b=g('[data-dedadd]')){certPatch(n=>n.ded.push({n:'Deduction',t:'%',v:0}));return}
  if(b=g('[data-deddel]')){const i=+b.dataset.deddel;certPatch(n=>n.ded.splice(i,1));return}
  if(b=g('[data-certst]')){const c=COL.cert.find(x=>x.id===CERT.id),st=b.dataset.certst;if(!c)return;clearTimeout(certSave);save('cert',{...c,st,[st.toLowerCase()+'At']:Date.now()});audit('Certificate #'+c.n,'',c.st,st);note('cst'+c.id+st+Date.now(),'order',`Certificate #${c.n} is now ${st}`,'',['mgr',c.owner]);
-  if(st==='Submitted'&&!IS_OWNER&&ME&&DB)DB.collection('dm/'+ME+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'msg',text:`Payment certificate #${c.n} is ready for your review: gross ${money(certTotals(c).gross)}, net ${money(certTotals(c).net)}.`,ts:Date.now()}).catch(()=>{});return}
+  if(st==='Submitted'&&!IS_OWNER&&ME&&DB)(HOSTED?(ownerP()?c2Send(ownerP().id,{kind:'msg',text:`Payment certificate #${c.n} is ready for your review: gross ${money(certTotals(c).gross)}, net ${money(certTotals(c).net)}.`,ts:Date.now()}).catch(()=>{}):Promise.resolve()):DB.collection('dm/'+ME+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'msg',text:`Payment certificate #${c.n} is ready for your review: gross ${money(certTotals(c).gross)}, net ${money(certTotals(c).net)}.`,ts:Date.now()})).catch(()=>{});return}
  if(b=g('[data-certdel]')){const c=COL.cert.find(x=>x.id===b.dataset.certdel);if(c){del('cert',c.id);audit('Certificate deleted','#'+c.n,'','');CERT=null}return}
  if(b=g('[data-planf]')){planF[b.dataset.planf]=b.dataset.v;render();return}
  if(b=g('[data-planxls]')){planXls();return}
@@ -1571,6 +1626,8 @@ M.addEventListener('click',e=>{
  if(b=g('[data-cmode]')){chatMode=b.dataset.cmode;render();return}
  if(b=g('[data-oack]')){setOrder(b.dataset.oack,'ack');return}
  if(b=g('[data-odone]')){setOrder(b.dataset.odone,'done');return}
+ if(b=g('[data-c2ack]')){const [i,m]=b.dataset.c2ack.split('|');c2SetOrder(i,m,'ack');return}
+ if(b=g('[data-c2done]')){const [i,m]=b.dataset.c2done.split('|');c2SetOrder(i,m,'done');return}
  if(b=g('[data-startlive]')){startLive(b.dataset.startlive);return}
  if(b=g('[data-applysync]')){applySync(!!($('#rmgone')||{}).checked);return}
  if(b=g('[data-cancelsync]')){SYNC=null;SYNCMSG='';render();return}
@@ -1615,7 +1672,7 @@ M.addEventListener('submit',e=>{
  if(f.id==='impf'){impApply();return}
  if(f.id==='tkof'){saveTko((e.submitter&&e.submitter.value)||'draft');return}
  if(f.id==='certnf'){certCreate(f);return}
- if(f.id==='chatf'){sendDM(f.dataset.pid,o);return}
+ if(f.id==='chatf'){HOSTED?c2SendForm(f.dataset.pid,o):sendDM(f.dataset.pid,o);return}
  if(f.id==='myw'){const q=person(myPid());if(!q)return;const mob=(o.mobile||'').trim().slice(0,30),wa=!!o.wa;if(mob&&waNum(mob).length<8){flash('Please enter the full number with country code.');return}save('people',{...q,mobile:mob,wa});audit('WhatsApp linked',q.n,q.mobile||'',mob+(wa?'':' (notifications off)'));flash('Saved.');return}
  if(f.id==='mtgf'){if(!isMgr())return;const att=new FormData(f).getAll('att'),m={id:'mt'+uid(),title:o.title.trim().slice(0,120),date:o.date,time:o.time||'',g:o.g||'',place:(o.place||'').trim().slice(0,200),agenda:(o.agenda||'').trim().slice(0,1000),att,st:'scheduled',by:me,ts:Date.now()};save('mtgs',m);audit('Meeting scheduled',m.title,'',fd(m.date)+' '+m.time);note('mt'+m.id,'order',`Meeting: ${m.title} — ${fd(m.date)} ${m.time}${m.place?' · '+m.place:''}. You are invited.`,'',att);f.reset();flash('Meeting scheduled — '+att.length+' attendee(s) notified.');return}
  if(f.id==='mrqf'){if(!me)return;const m={id:'mt'+uid(),title:o.title.trim().slice(0,120),date:o.date||'',time:o.time||'',g:o.g||'',agenda:(o.agenda||'').trim().slice(0,600),att:[me],st:'requested',reqBy:me,by:me,ts:Date.now()};save('mtgs',m);note('mr'+m.id,'order',`${pName(me)} asks for a meeting: ${m.title}${m.g?' ('+gName(m.g)+')':''} — preferred ${fd(m.date)} ${m.time}`,'','mgr');MREQ=false;flash('Sent to the manager.');return}
