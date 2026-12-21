@@ -28,7 +28,7 @@ const legend=ks=>'<div class="leg">'+ks.map(k=>`<span><i style="background:var(-
 // ---------- state
 let E1=[],E2=[],ROWD={e1:'2026-12-07',e2:'2026-12-07'},SRC='Bundled copy of E1/E2 (07-12-2026 "With Actual")';
 let DB=null,dbState='loading',ME=null,MYEMAIL=null,IS_OWNER=false,READY=false,VIEWAS=null,REAL_OWNER=false,REAL_PID=null;
-const COLS=['people','posts','just','notes','audit','settings','nummap','mails','targets','tasks','updates','actions','kpi','e1','e2','rfi','xer','boq','ir','tko','cert','acx','chg'].concat(window.VCC_HOST?['members']:[]);
+const COLS=['people','posts','just','notes','audit','settings','nummap','mails','targets','tasks','updates','actions','kpi','e1','e2','rfi','xer','boq','ir','tko','cert','acx','chg','mtgs'].concat(window.VCC_HOST?['members']:[]);
 const COL={acx:[]};COLS.forEach(c=>COL[c]=[]);const colLive={};
 const ui={e1:{q:'',g:'all',s:'all',n:40},e2:{q:'',g:'all',s:'all',n:40}};
 let jTab='missing',nFilter='all',ACXMSG='',IMPMSG='';
@@ -83,13 +83,16 @@ const ACCESS={
  Viewer:['dash','chat','rfi','issues','e1','e2','po','meet','notes','settings']};
 const pagesOf=p=>{if(!p)return null;return Array.isArray(p.pages)?p.pages.concat(['dash','settings']):(ACCESS[p.role]||ACCESS.Viewer)};
 const canSee=r=>{if(IS_OWNER)return true;if(r==='sync'&&canEditLog())return true;const p=person(myPid());const a=p?pagesOf(p):(ACCESS[myRole()]||ACCESS.Viewer);return a==='*'||a.includes(r)};
-const SCOPED=r=>r==='Engineer'||r==='Back-office';
+// everyone sees only their own disciplines, except managers, Document Control (log duty) and people the manager lets see everything
+const seesAll=p=>!!p&&(p.allDisc===true||(p.allDisc===undefined&&['Procurement','Planning'].includes(p.role)));
+const scopedMe=()=>!(isMgr()||canEditLog()||seesAll(person(myPid())));
+const SCOPED=()=>scopedMe();
 // engineers see only their own disciplines in the logs
-const inScope=g=>{if(isDC())return true;const r=myRole();if(!SCOPED(r))return true;const d=myDisc();if(!d)return false;return d.includes(g)||(d.includes('Civil')&&['Staircase','External','Utilities'].includes(g))};
+const inScope=g=>{if(!scopedMe())return true;const d=myDisc();if(!d)return false;return d.includes(g)||(d.includes('Civil')&&['Staircase','External','Utilities'].includes(g))};
 // engineers and back-office get the logs filtered to their disciplines everywhere (dashboard, logs, discipline pages, lists)
 let E1ALL=[],E2ALL=[],scopeSig='';
-function scopeLogs(force){const sig=[myPid(),myRole(),(myDisc()||[]).join(','),E1ALL.length,E2ALL.length,isDC()].join('|');if(!force&&sig===scopeSig)return;scopeSig=sig;
- if(isDC()||!SCOPED(myRole())){E1=E1ALL;E2=E2ALL}else{E1=E1ALL.filter(x=>inScope(x.g));E2=E2ALL.filter(x=>inScope(x.g))}
+function scopeLogs(force){const sig=[myPid(),myRole(),(myDisc()||[]).join(','),E1ALL.length,E2ALL.length,scopedMe()].join('|');if(!force&&sig===scopeSig)return;scopeSig=sig;
+ if(!scopedMe()){E1=E1ALL;E2=E2ALL}else{E1=E1ALL.filter(x=>inScope(x.g));E2=E2ALL.filter(x=>inScope(x.g))}
  E1.forEach((x,i)=>x._i=i);E2.forEach((x,i)=>x._i=i);ACXR.sig=''}
 const VG=()=>ALLG.filter(inScope),VD=()=>DISC.filter(inScope);
 
@@ -97,7 +100,12 @@ const VG=()=>ALLG.filter(inScope),VD=()=>DISC.filter(inScope);
 function save(c,d){if(VIEWAS){flash('Viewing as someone else — nothing is saved. Press Exit to go back to your own account.');return Promise.resolve()}if(DB){return DB.collection(c).doc(d.id).set(d).catch(()=>{flash('Could not save — you may only have view access.')})}COL[c]=COL[c].filter(x=>x.id!==d.id).concat(d);render();return Promise.resolve()}
 function del(c,id){if(VIEWAS){flash('Viewing as someone else — nothing is deleted.');return Promise.resolve()}if(DB){return DB.collection(c).doc(id).delete().catch(()=>{})}COL[c]=COL[c].filter(x=>x.id!==id);render();return Promise.resolve()}
 function audit(action,item,oldV,newV,src){save('audit',{id:'au'+uid(),who:myPid()||'',src:src||'app',action,item:item||'',old:oldV==null?'':String(oldV).slice(0,200),nw:newV==null?'':String(newV).slice(0,200),ts:Date.now()})}
-function note(id,kind,text,item){if(COL.notes.some(n=>n.id===id))return;save('notes',{id,kind,text:String(text).slice(0,400),item:item||'',ts:Date.now()})}
+// to: list of person ids and/or 'mgr' (manager and deputies), 'log' (Document Control), 'disc' (people of discipline g), 'all'
+function note(id,kind,text,item,to,g){if(COL.notes.some(n=>n.id===id))return;const T=to==null?['mgr']:Array.isArray(to)?to.filter(Boolean):[to];save('notes',{id,kind,text:String(text).slice(0,400),item:item||'',ts:Date.now(),to:T,...(g?{g}:{})})}
+
+function noteFor(n){if(isMgr())return true;const T=n.to==null?['mgr']:Array.isArray(n.to)?n.to:[n.to],me=myPid();
+ return (me&&T.includes(me))||T.includes('all')||(T.includes('log')&&canEditLog())||(T.includes('mgr')&&hasDuty('sys'))||(T.includes('disc')&&n.g&&scopedMe()&&inScope(n.g))}
+const myNotes=()=>COL.notes.filter(n=>!n.deleted&&noteFor(n));
 let flashT;function flash(s){clearTimeout(flashT);let el=$('#flash');if(!el){el=document.createElement('div');el.id='flash';el.style.cssText='position:fixed;bottom:76px;inset-inline:0;margin:auto;width:max-content;max-width:90vw;background:var(--ink);color:var(--card);padding:10px 16px;border-radius:10px;z-index:50;font-size:14px';document.body.appendChild(el)}el.textContent=s;el.hidden=false;flashT=setTimeout(()=>el.hidden=true,3500)}
 const dbNote=()=>dbState==='off'?`<div class="msg">Shared saving is not available in this view — what you add stays only until the page closes.</div>`:dbState==='loading'?`<div class="msg">Connecting to the shared project data…</div>`:'';
 const pOpt=(sel,filter)=>PPL().filter(filter||(()=>true)).map(p=>`<option value="${esc(p.id)}" ${p.id===sel?'selected':''}>${esc(p.n)}</option>`).join('');
@@ -195,7 +203,7 @@ async function parseAcx(file){
   if(!rows.length){ACXMSG='No "Document No" column found. Export the Document Register from Aconex as Excel.';render();return}
   await saveChunks('acx',rows,{id:'meta',date:TODAY,file:file.name.slice(0,80),prefix:'c'});
   audit('Aconex export uploaded',file.name,'',rows.length+' rows','upload');
-  setTimeout(()=>{ACXR.sig='';const R=runAcx();R.diff.filter(d=>d.a.c==='C'||d.a.c==='D').forEach(d=>note('acx-'+sid(d.x.no)+d.a.c+d.a.rev,'aconex',`Aconex shows ${d.a.c} (Rev ${pad(d.a.rev)}) for ${d.x.no} — log says ${d.ec}`,d.x.no));
+  setTimeout(()=>{ACXR.sig='';const R=runAcx();R.diff.filter(d=>d.a.c==='C'||d.a.c==='D').forEach(d=>note('acx-'+sid(d.x.no)+d.a.c+d.a.rev,'aconex',`Aconex shows ${d.a.c} (Rev ${pad(d.a.rev)}) for ${d.x.no} — log says ${d.ec}`,d.x.no,['log','disc'],d.x.g));
    note('upl-'+Date.now(),'sync',`Aconex export read: ${rows.length} rows, ${R.diff.length} differences`);ACXMSG=`Read ${rows.length} rows · ${R.same} same · ${R.diff.length} differ · ${R.nf.length} not found on Aconex`;render()},1500);
  }catch(e){ACXMSG='Could not read this file.';render()}
 }
@@ -342,7 +350,7 @@ async function applySync(removeGone){
  if(S.sum)try{await DB.collection('settings').doc('sum_'+col).set({...JSON.parse(JSON.stringify(S.sum)),id:'sum_'+col,ts:Date.now()+1000,by:me})}catch(e){}
  if(HOSTED&&S.buf){try{await saveTpl(col,S.buf,S.file)}catch(e){flash('The log synced, but its Excel layout could not be saved for export.')}}
  audit(col.toUpperCase()+' synced from Excel',S.file,'',`${S.add.length} new · ${S.chg.length} changed${dels.length?' · '+dels.length+' removed':''}`,'sync');
- S.chg.forEach(c=>{const rv=c.diffs.find(d=>d[0]==='Revisions'||d[0]==='Status');if(rv&&/\b[CD]\b/.test(rv[2])&&rv[1]!==rv[2])note('cd'+hsh(c.x._k+rv[2]),'late',`${c.x.no||c.x.t}: now ${rv[2]}`,c.x.no)});
+ S.chg.forEach(c=>{const rv=c.diffs.find(d=>d[0]==='Revisions'||d[0]==='Status');if(rv&&/\b[CD]\b/.test(rv[2])&&rv[1]!==rv[2])note('cd'+hsh(c.x._k+rv[2]),'late',`${c.x.no||c.x.t}: now ${rv[2]}`,c.x.no,['mgr','disc'],c.x.g)});
  note('sync'+ts,'sync',`${col.toUpperCase()} synced from ${S.file}: ${S.add.length} new, ${S.chg.length} changed`);
  SYNCMSG=`${col.toUpperCase()} synced: ${S.add.length} new, ${S.chg.length} changed${dels.length?', '+dels.length+' removed':''}.`;SYNC=null;render();
 }
@@ -396,6 +404,7 @@ function personDlg(pid){if(!isMgr())return;const p=pid?person(pid):null,isNew=!p
  <label>Email (for sign-in)<input name="email" type="email" maxlength="120" value="${esc(q.email||'')}" placeholder="name@company.com"></label>
  <label>WhatsApp mobile<input name="mobile" maxlength="30" value="${esc(q.mobile||'')}" placeholder="+966 5x xxx xxxx"></label>
  <label>Disciplines (engineers and back-office see only these)${dpreSel(q.d,'name="dp"')}</label>
+ <label class="w" style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" name="alld" ${seesAll(q)?'checked':''} style="width:18px;height:18px;min-width:0"> Sees all disciplines (E1, E2 and RFIs), whatever the role</label>
  <div class="w" id="dcust" ${dpreOf(q.d)==='custom'?'':'hidden'}><b style="font-size:13px">Pick the disciplines</b>${grid(ALLG.map(g=>box('d',g,(q.d||[]).includes(g),gName(g))).join(''))}</div>
  <div class="w"><b style="font-size:13px">Duties</b>${grid(DUTIES.map(([k,l])=>box('du',k,dut.includes(k),l)).join(''))}</div>
  <div class="w"><b style="font-size:13px">Pages this person can open</b> <span class="cnt" id="pgnote">— the role sets the defaults; tick or untick to change them for this person. Dashboard and Settings are always on.</span>${grid(PAGEKEYS().map(k=>box('pg',k,all||cur.includes(k),pageLabel(k),all)).join(''))}</div>
@@ -405,7 +414,7 @@ function personDlg(pid){if(!isMgr())return;const p=pid?person(pid):null,isNew=!p
 function personRole(F){const def=roleDefault(F.role.value);F.querySelectorAll('[name=pg]').forEach(c=>{c.disabled=false;c.checked=def.includes(c.value)})}
 async function savePerson(F){if(!isMgr())return;const id=F.dataset.id,old=id?person(id):null,fd=new FormData(F),role=fd.get('role');
  const pg=fd.getAll('pg'),def=roleDefault(role),same=pg.length===def.length&&def.every(k=>pg.includes(k));
- const p={...(old||{}),id:id||'pp'+uid(),n:String(fd.get('n')||'').trim(),title:String(fd.get('title')||'').trim(),role,d:(v=>v==='custom'?fd.getAll('d'):(DPRE.find(x=>x[0]===v)||DPRE[0])[2].slice())(fd.get('dp')),duties:fd.getAll('du'),dutyV:2,email:String(fd.get('email')||'').trim(),mobile:String(fd.get('mobile')||'').trim(),pages:same?null:pg,order:old?old.order:COL.people.length+1};
+ const p={...(old||{}),id:id||'pp'+uid(),n:String(fd.get('n')||'').trim(),title:String(fd.get('title')||'').trim(),role,d:(v=>v==='custom'?fd.getAll('d'):(DPRE.find(x=>x[0]===v)||DPRE[0])[2].slice())(fd.get('dp')),duties:fd.getAll('du'),dutyV:2,allDisc:!!fd.get('alld'),email:String(fd.get('email')||'').trim(),mobile:String(fd.get('mobile')||'').trim(),pages:same?null:pg,order:old?old.order:COL.people.length+1};
  if(!p.n)return;await save('people',p);audit(old?'Person updated':'Person added',p.n,old?old.role+(Array.isArray(old.pages)?' (custom)':''):'',p.role+(p.pages?' (custom pages)':''));
  closeDlg();if(fd.get('mk')&&p.email)await mkLogin(p);else if(fd.get('mk'))flash('Saved. Add an email to create the login.');render()}
 async function exportLog(kind){
@@ -493,8 +502,8 @@ async function saveEdit(){
  const fl=isNew?[]:FIELDS[kind].map(f=>f[0]).filter(f=>fv(old,f)!==fv(x,f));if(fl.includes('rv'))fl.push('fc');if(fl.includes('st'))fl.push('is');
  const c={id:'c'+uid(),kind,k,docId:id,type:isNew?'new':'edit',fields:fl,doc,diffs:diffs.slice(0,12),item:x.no||x.t,by:myPid()||'',ts:Date.now(),st:isMgr()?'approved':'pending'};
  if(!isMgr()){await save('chg',c);audit('Change sent for approval ('+kind.toUpperCase()+')',c.item,'',diffs.join(' · ').slice(0,200));note('chg'+c.id,'chg',`${pName(c.by)} ${isNew?'added':'changed'} ${c.item} — waiting for your approval: ${diffs.join(' · ').slice(0,180)}`,c.item);flash('Sent to the manager for approval. The log changes once it is approved.');EDIT=null;closeDlg();return}
- await save(kind,doc);await save('chg',{...c,ap:myPid()||'',apAt:Date.now()});audit((isNew?'Added ':'Edited ')+kind.toUpperCase(),x.no||x.t,'',diffs.join(' · ').slice(0,200));if(HAS_AUTOSYNC())note('chgx'+c.id,'chg',`Update the Excel ${kind.toUpperCase()} log: ${c.item} — ${diffs.join(' · ').slice(0,200)}`,c.item);
- const nc=kind==='e1'?e1s(x):x.st,oc=old?(kind==='e1'?e1s(old):old.st):'';if((nc==='C'||nc==='D')&&nc!==oc)note('cd'+hsh(k+nc+Date.now()),'late',`${x.no||x.t}: coded ${nc} (${gName(x.g)})`,x.no);
+ await save(kind,doc);await save('chg',{...c,ap:myPid()||'',apAt:Date.now()});audit((isNew?'Added ':'Edited ')+kind.toUpperCase(),x.no||x.t,'',diffs.join(' · ').slice(0,200));if(HAS_AUTOSYNC())note('chgx'+c.id,'chg',`Update the Excel ${kind.toUpperCase()} log: ${c.item} — ${diffs.join(' · ').slice(0,200)}`,c.item,'log');
+ const nc=kind==='e1'?e1s(x):x.st,oc=old?(kind==='e1'?e1s(old):old.st):'';if((nc==='C'||nc==='D')&&nc!==oc)note('cd'+hsh(k+nc+Date.now()),'late',`${x.no||x.t}: coded ${nc} (${gName(x.g)})`,x.no,['mgr','disc'],x.g);
  EDIT=null;closeDlg();
 }
 async function deleteItem(){const {kind,i}=EDIT,x=(kind==='e1'?E1:E2)[i];if(!x||!x.id)return;const c={id:'c'+uid(),kind,k:x._k||x.k,docId:x.id,type:'del',fields:[],doc:toDoc(x,kind,x._k||x.k),diffs:['delete'],item:x.no||x.t,by:myPid()||'',ts:Date.now(),st:isMgr()?'approved':'pending'};
@@ -507,7 +516,8 @@ let autoSig='';
 function autoEvents(){
  if(!isMgr()||!READY||!DB||!(colLive.posts&&colLive.notes&&colLive.people))return;
  const LI=lateItems(),np=noPOitems(),sig=LI.map(l=>l.key).join()+np.length+COL.people.length;if(sig===autoSig)return;autoSig=sig;
- LI.forEach(l=>{const id='late-'+sid(l.key),ex=COL.posts.find(p=>p.id===id);if(ex&&l.owner&&ex.owner!==l.owner)save('posts',{...ex,owner:l.owner,text:`Late: ${l.key} — ${l.title}. Owner ${pName(l.owner)}, target ${fd(l.target)}.`});if(!ex)save('posts',{id,kind:'auto',item:l.key,text:`Late: ${l.key} — ${l.title}. Owner ${pName(l.owner)}, target ${fd(l.target)}.`,by:'system',owner:l.owner,target:l.target,ts:Date.now()});note('n'+id,'late',`${l.key} is late (target ${fd(l.target)})`,l.key)});
+ LI.forEach(l=>{if(l.owner&&l.late>=2&&!justOf(l.key))note('nj48-'+sid(l.key),'just',`No justification yet for ${l.key} — ${l.title}: ${l.late} days late. Please add the reason and your new date on the Justifications page.`,l.key,[l.owner,'mgr'],l.g)});
+ LI.forEach(l=>{const id='late-'+sid(l.key),ex=COL.posts.find(p=>p.id===id);if(ex&&l.owner&&ex.owner!==l.owner)save('posts',{...ex,owner:l.owner,text:`Late: ${l.key} — ${l.title}. Owner ${pName(l.owner)}, target ${fd(l.target)}.`});if(!ex)save('posts',{id,kind:'auto',item:l.key,text:`Late: ${l.key} — ${l.title}. Owner ${pName(l.owner)}, target ${fd(l.target)}.`,by:'system',owner:l.owner,target:l.target,ts:Date.now()});note('n'+id,'late',`${l.key} is late (target ${fd(l.target)})`,l.key,['mgr',l.owner],l.g)});
  if(XER){const pl=planLate();if(pl.length)note('plan-'+TODAY+'-'+pl.length,'late',`${pl.length} P6 activities are late against the baseline (${pl.filter(r=>r.st==='Overdue').length} overdue)`)}
  const old=COL.posts.find(p=>p.id==='po-needed');
  if(np.length&&!(old&&old.deleted)&&(!old||old.count!==np.length))save('posts',{id:'po-needed',kind:'auto',text:`PO needed: ${np.length} approved materials have no PO number. ${procId()?pName(procId())+' (procurement)':'Procurement'} please add the PO numbers.`,by:'system',owner:procId(),count:np.length,ts:old?old.ts:Date.now()});
@@ -539,7 +549,7 @@ function snapName(){return `VCC Daily Snapshot ${fd(TODAY)}.png`}
 // extra dashboard parts that can be added under the snapshot in the picture
 const REPX=[['e1k','E1 — key figures'],['e1t','E1 — by discipline'],['e2k','E2 — key figures'],['e2t','E2 — by discipline'],['al','Critical alerts'],['po','PO follow-up'],['dp','Discipline performance'],['o1','E1 summary — building, staircase, external'],['o2','E2 SUMMARY']];
 let REPSEL=(()=>{try{return JSON.parse(localStorage.getItem('vcc-repx')||'[]')}catch(e){return []}})();
-function repBlocks(sel){const B=[],R1=e1Rows(),T1=sumRows(R1),R2=e2Rows(),T2=sumRows(R2),k=calc(),sc=SCOPED(myRole())&&!isDC();
+function repBlocks(sel){const B=[],R1=e1Rows(),T1=sumRows(R1),R2=e2Rows(),T2=sumRows(R2),k=calc(),sc=scopedMe();
  // the same columns as the management table on the dashboard
  const tb=(r,T,cols)=>{const e2=cols==='e2',line=x=>[gName(x.g)||'Total',x.tot,x.sub,x.ab,x.ur,x.C].concat(e2?[]:[x.D]).concat([x.rem,pct(x.sub,x.tot),pct(x.rem,x.tot),pct(x.ab,x.sub),pct(x.ur,x.sub),pct(x.C,x.sub),pct(x.C,x.tot)]);
   return {head:['Discipline','Total','Submitted','A/B','UR',e2?'C/D':'C'].concat(e2?[]:['D']).concat(['Remaining','Submitted %','Remaining %','A/B % of sub.','UR % of sub.',(e2?'C/D':'C')+' % of sub.',(e2?'C/D':'C')+' % of total']),rows:r.map(line).concat([line({...T,g:''})]),fs:19}};
@@ -634,7 +644,7 @@ function parseSum(wb,kind,file){const S=v=>v==null?'':String(v).trim(),N=v=>+v||
  return {asOf:TODAY,rows:rw,ll,sl,llD,slD,po,file:String(file||'').slice(0,80)}}
 const OFFD=k=>COL.settings.find(s=>s.id==='sum_'+k);
 // the official figures are used while nobody has edited that log in the app since it was uploaded (and never for a filtered view)
-const offOk=k=>{const s=OFFD(k);if(!s||!(s.ts>=(TSMAX[k]||0)))return false;if(SCOPED(myRole())&&!isDC())return false;return k==='e1'?!!s.b:!!s.rows};
+const offOk=k=>{const s=OFFD(k);if(!s||!(s.ts>=(TSMAX[k]||0)))return false;if(scopedMe())return false;return k==='e1'?!!s.b:!!s.rows};
 let TSMAX={e1:0,e2:0};
 const iSt=x=>x.is||(isApp(x.st)?'AB':(x.st==='C'||x.st==='D')?'CD':x.st==='UR'?'UR':'NS');
 // unique items as the E2 SUMMARY counts them: one row per item, with a long or short lead time
@@ -665,7 +675,7 @@ function offCard(){const s1=e1Sum(),s2=e2Sum(),th=a=>'<tr>'+a.map(x=>`<th>${x}</
  const td=(a,c)=>`<tr class="${c||''}">`+a.map((x,i)=>`<td class="${i?'n':''}">${typeof x==='number'?nf(x):esc(x)}</td>`).join('')+'</tr>';
  const lab=k=>k==='Civil'?'Structural':k==='Total'?'Total':gName(k);
  const sec=(title,o,first)=>`<p class="cnt" style="font-weight:600;color:var(--ink);margin-top:12px">${title}</p><div class="scroll"><table class="t mg" style="min-width:640px"><thead>${th([first||'Discipline','Overall','Planned','Actual','A','B','C','UR','%'])}</thead><tbody>${Object.keys(o).map(k=>td([first?k==='Total'?'Total':k:lab(k),...o[k],pct(o[k][2],o[k][0])],k==='Total'?'tot':'')).join('')}</tbody></table></div>`;
- const R=s2.rows,O1=OFFD('e1'),O2=OFFD('e2'),sc=SCOPED(myRole())&&!isDC();
+ const R=s2.rows,O1=OFFD('e1'),O2=OFFD('e2'),sc=scopedMe();
  return `<section class="sec"><h2>Log summary</h2><p class="lead">The summary sheets of the E1 and E2 workbooks, counted live from the logs. Planned = planned date on or before today.${sc?' Showing your disciplines only.':''}</p>
  <div class="card"><h3>E1 — Shop Drawings Status <span class="pill n">${fd(ROWD.e1)}</span></h3>${sec('Civil Defense Building',s1.b)}${sec('Staircase T11',s1.st)}${sec('External works',s1.ex,'Discipline ')}</div>
  <div class="card" style="margin-top:14px"><h3>E2 SUMMARY <span class="pill n">${fd(ROWD.e2)}</span></h3><div class="scroll"><table class="t mg" style="min-width:760px"><thead>${th(['Discipline','Total','Long lead','Short lead','Planned','Submitted','UR','A/B','C/D','Not submitted','%'])}</thead><tbody>${Object.keys(R).map(k=>td([k,...R[k],pct(R[k][4],R[k][0])],k==='Total'?'tot':'')).join('')}</tbody></table></div>
@@ -690,7 +700,7 @@ function vDash(){
   [k.ll.length,'Long-lead materials not yet submitted','','#e2',0],[k.due.length,'Drawings due within 14 days, not submitted','','#e1',0],
   [(k.c1.UR||0)+(k.c2.UR||0),'Waiting for consultant response','E1 '+(k.c1.UR||0)+' · E2 '+(k.c2.UR||0),'',0]].filter(a=>a[0]>0).sort((a,b)=>b[4]-a[4]);
  LASTAL=al;const nextPO=k.noPO.filter(x=>x.pop).sort((a,b)=>a.pop.localeCompare(b.pop)).slice(0,5);
- return `${SCOPED(myRole())&&!isDC()?(myDisc()?`<div class="msg">You see your disciplines only: ${esc(myDisc().map(gName).join(', '))}.</div>`:'<div class="msg">No disciplines are set for you yet — ask the manager to set them in Settings.</div>'):''}${syncAlarm()}${liveBanner()}<div class="hero"><div><h1>Technical Office overview</h1><p>Civil Defense Building · <span class="n">E1 ${fd(ROWD.e1)} · E2 ${fd(ROWD.e2)}</span> · ${esc(SRC)} · Planned dates: ${planSrc()==='xer'?'P6 XER ('+fd(XER.dataDate)+')':'logs'}</p></div><p class="note">Codes are the consultant's replies as recorded by Document Control in the E1/E2 logs.</p></div>
+ return `${scopedMe()?(myDisc()?`<div class="msg">You see your disciplines only: ${esc(myDisc().map(gName).join(', '))}.</div>`:'<div class="msg">No disciplines are set for you yet — ask the manager to set them in Settings.</div>'):''}${syncAlarm()}${syncLine()}${liveBanner()}<div class="hero"><div><h1>Technical Office overview</h1><p>Civil Defense Building · <span class="n">E1 ${fd(ROWD.e1)} · E2 ${fd(ROWD.e2)}</span> · ${esc(SRC)} · Planned dates: ${planSrc()==='xer'?'P6 XER ('+fd(XER.dataDate)+')':'logs'}</p></div><p class="note">Codes are the consultant's replies as recorded by Document Control in the E1/E2 logs.</p></div>
  ${noPeople()}
  ${offCard()}
  <section class="sec">${snapCard()}</section>
@@ -712,7 +722,7 @@ function vDash(){
   <li><b class="n">${nf((R.onlyA||[]).length+(R.nf||[]).length)}</b><p><a href="#e1" data-acxf="NF">Needs your decision (number matching)</a><small>On Aconex but not in the log, or submitted in the log but not found on Aconex</small></p></li></ul></div></div>`})()}
  <div class="grid two"><div class="card"><h3>Critical alerts</h3><ul class="al">${al.map(a=>`<li class="${a[4]?'hi':''}"><b class="n">${nf(a[0])}</b><p>${a[3]?`<a href="${a[3].split(':')[0]}"${a[3].includes(':')?` data-acxf="${a[3].split(':')[1]}"`:''}>${a[1]}</a>`:a[1]}${a[2]?`<small>${esc(a[2])}</small>`:''}</p></li>`).join('')||'<li><p>None</p></li>'}</ul></div>
  <div class="card"><h3>PO follow-up</h3><div class="kp" style="margin-bottom:12px"><div class="hot"><b class="n">${nf(k.noPO.length)}</b><span>No PO number</span></div><div><b class="n">${nf(k.appr.length-k.noPO.length)}</b><span>Has PO number</span></div></div>
- ${OE2&&OE2.po&&OE2.po.TOTAL&&!(SCOPED(myRole())&&!isDC())?`<p class="note" style="margin-bottom:10px">Workbook PO summary (${fd(OE2.asOf)}): <b class="n">${nf(OE2.po.TOTAL[1])}</b> issued of <b class="n">${nf(OE2.po.TOTAL[0])}</b> · <b class="n">${nf(OE2.po.TOTAL[2])}</b> not issued</p>`:''}
+ ${OE2&&OE2.po&&OE2.po.TOTAL&&!(scopedMe())?`<p class="note" style="margin-bottom:10px">Workbook PO summary (${fd(OE2.asOf)}): <b class="n">${nf(OE2.po.TOTAL[1])}</b> issued of <b class="n">${nf(OE2.po.TOTAL[0])}</b> · <b class="n">${nf(OE2.po.TOTAL[2])}</b> not issued</p>`:''}
  <p class="cnt" style="font-weight:600;color:var(--ink)">Next planned POs</p><ul class="al">${nextPO.map(x=>`<li><b class="n" style="font-size:12.5px">${fd(x.pop).slice(0,5)}</b><p>${esc(x.t)}<small>${esc(gName(x.g))}${x.v?' · '+esc(x.v):''}</small></p></li>`).join('')||'<li><p>None</p></li>'}</ul><p class="cnt"><a href="#po" style="color:var(--pri);font-weight:600">All POs →</a></p></div></div></section>
  <section class="sec"><h2>Discipline performance</h2><p class="lead">Owner, back-office support, tasks and today's update.</p><div class="dg">${VD().map(g=>dCard(g,k)).join('')}</div></section>`;
 }
@@ -803,14 +813,16 @@ function vPO(){
 
 // ---------- tasks
 const STAGES=['Internal preparation','Internal review','Internal approval','Official Aconex submission','Consultant review','Closed'];
+const canAddTask=()=>isMgr()||hasDuty('tasks');
+const taskFor=k=>{if(isMgr())return true;const me=myPid();return !!me&&(k.who===me||k.by===me||(k.ment||[]).includes(me))};
 function vTasks(){
- const list=COL.tasks.filter(t=>inScope(t.g)||t.g==='General').sort((a,b)=>(a.st===5)-(b.st===5)||(a.due||'9').localeCompare(b.due||'9'));
- return `<section class="sec"><h2>Tasks</h2><p class="lead">Shared with the whole team. The stages keep internal approval apart from consultant approval.</p>${dbNote()}${noPeople()}
- <details class="nf"><summary class="btn r">+ New task</summary><form class="f" id="tf"><label class="w">Task<input name="title" required maxlength="160"></label>
+ const list=COL.tasks.filter(taskFor).sort((a,b)=>(a.st===5)-(b.st===5)||(a.due||'9').localeCompare(b.due||'9'));
+ return `<section class="sec"><h2>Tasks</h2><p class="lead">${isMgr()?'Every task on the project.':'Your tasks.'} The stages keep internal approval apart from consultant approval.${canAddTask()?' The person you assign — and anyone you @mention — is notified.':''}</p>${dbNote()}${noPeople()}
+ ${canAddTask()?'':'<!--'}<details class="nf"><summary class="btn r">+ New task</summary><form class="f" id="tf"><label class="w">Task<input name="title" required maxlength="160"></label>
  <label>Discipline<select name="g">${VG().map(g=>`<option value="${g}">${gName(g)}</option>`).join('')}<option value="General">General</option></select></label>
  <label>Assignee<select name="who">${pOpt(myPid())}</select></label><label>Due<input type="date" name="due" value="${addDays(TODAY,3)}"></label>
  <label>Priority<select name="pri"><option value="hi">High</option><option value="md" selected>Medium</option><option value="lo">Low</option></select></label>
- <label class="w">Document no. (optional)<input name="doc" maxlength="80"></label><div><button class="btn r" type="submit">Add</button></div></form></details>
+ <label class="w">Document no. (optional)<input name="doc" maxlength="80"></label><div><button class="btn r" type="submit">Add</button></div></form></details>${canAddTask()?'':'-->'}
  <div class="list">${list.length?list.map(k=>{const late=k.st<5&&k.due&&k.due<TODAY;
   return `<div class="it"><span class="tag" style="background:${k.pri==='hi'?'var(--D)':k.pri==='lo'?'var(--NS)':'var(--ink)'};color:${k.pri==='lo'?'var(--ink)':'var(--card)'}">${{hi:'High',md:'Med',lo:'Low'}[k.pri]}</span><div><div class="t" style="${k.st===5?'text-decoration:line-through;color:var(--mut)':''}">${esc(k.title)}</div>
   <div class="m"><span>${esc(pName(k.who))}</span><span>${esc(gName(k.g))}</span><span class="${late?'late':''}">Due <b class="n">${fd(k.due)}</b></span>${k.doc?`<code>${esc(k.doc)}</code>`:''}</div>
@@ -819,32 +831,48 @@ function vTasks(){
 }
 // ---------- daily updates
 function vUpd(){
- const k=calc(),list=COL.updates.slice().sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,60);
- return `<section class="sec"><h2>Daily updates</h2><p class="lead">Each team member posts once a day. The dashboard flags who has not.</p>${dbNote()}${noPeople()}
- <p class="cnt"><b>Not posted today:</b> ${k.missU.length?k.missU.map(p=>esc(p.n)).join(', '):'None'}</p>
- <form class="f" id="uf"><label>Team member<select name="who">${pOpt(myPid())}</select></label><label>Date<input type="date" name="date" value="${TODAY}"></label>
+ const k=calc(),me=myPid(),M=isMgr(),list=COL.updates.filter(u=>M||u.who===me).sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,60);
+ return `<section class="sec"><h2>Daily updates</h2><p class="lead">${M?'Every team member posts once a day; you are told when one arrives.':'Post your update once a day. Only you and the manager can see it.'}</p>${dbNote()}${noPeople()}
+ ${M?`<p class="cnt"><b>Not posted today:</b> ${k.missU.length?k.missU.map(p=>esc(p.n)).join(', '):'None'}</p>`:''}
+ <form class="f" id="uf">${M?`<label>Team member<select name="who">${pOpt(myPid())}</select></label>`:`<input type="hidden" name="who" value="${esc(me||'')}">`}<label>Date<input type="date" name="date" value="${TODAY}"></label>
  <label class="w">Completed today<textarea name="done" required maxlength="1500"></textarea></label><label class="w">Planned tomorrow<textarea name="next" maxlength="1500"></textarea></label><label class="w">Technical issues / blockers<textarea name="iss" maxlength="1500"></textarea></label>
  <div><button class="btn r" type="submit">Post</button></div></form>
  <div class="list">${list.length?list.map(u=>`<div class="it"><span class="tag" style="background:var(--pri)">${esc(first(pName(u.who)).slice(0,2))}</span><div><div class="t">${esc(pName(u.who))} · <span class="n">${fd(u.date)}</span></div><div style="font-size:14.5px;white-space:pre-wrap">${esc(u.done)}</div>${u.next?`<div class="m">Tomorrow: ${esc(u.next)}</div>`:''}${u.iss?`<div class="m late">Issues: ${esc(u.iss)}</div>`:''}</div></div>`).join(''):'<p class="cnt" style="padding:12px 0">No updates yet.</p>'}</div></section>`;
 }
 // ---------- weekly meeting (MOM)
+// ---------- meeting schedule: the manager plans meetings and picks who attends; anyone can ask for a meeting
+let MREQ=false;
+const mtgFor=m=>isMgr()||(m.att||[]).includes(myPid())||m.reqBy===myPid();
+function mtgCard(){const me=myPid(),M=isMgr(),L=COL.mtgs.filter(m=>!m.deleted&&mtgFor(m)),up=L.filter(m=>m.st==='scheduled'&&m.date>=TODAY).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)),past=L.filter(m=>m.st==='scheduled'&&m.date<TODAY).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)).slice(0,10),rq=L.filter(m=>m.st==='requested');
+ const att=m=>(m.att||[]).map(p=>esc(first(pName(p)))).join(', ')||'—';
+ const tbl=a=>`<div class="scroll"><table class="t"><thead><tr><th>Date</th><th>Time</th><th>Meeting</th><th>Discipline</th><th>Attendees</th><th>Place / link</th>${M?'<th></th>':''}</tr></thead><tbody>${a.map(m=>`<tr><td class="n">${fd(m.date)}</td><td class="n">${esc(m.time||'—')}</td><td><b>${esc(m.title)}</b>${m.agenda?`<div class="cnt" style="margin:2px 0 0;white-space:pre-wrap">${esc(m.agenda)}</div>`:''}</td><td>${esc(m.g?gName(m.g):'—')}</td><td>${att(m)}</td><td style="overflow-wrap:anywhere">${esc(m.place||'—')}</td>${M?`<td><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-mtgdel="${esc(m.id)}">Cancel</button></td>`:''}</tr>`).join('')}</tbody></table></div>`;
+ const people=sel=>`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 12px;margin-top:4px">${PPL().map(p=>`<label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" name="att" value="${esc(p.id)}" ${(sel||[]).includes(p.id)?'checked':''} style="width:16px;height:16px;min-width:0">${esc(p.n)}</label>`).join('')}</div>`;
+ const dsel=`<select name="g"><option value="">— General —</option>${ALLG.map(g=>`<option value="${g}">${gName(g)}</option>`).join('')}</select>`;
+ return `<div class="card" style="margin-bottom:16px"><div class="sh2"><h3 style="margin:0">Meeting schedule</h3>${!M&&me?`<button type="button" class="btn sm" data-mreq="1">Ask for a meeting</button>`:''}</div>
+ ${up.length?tbl(up):'<p class="cnt">No meetings planned.</p>'}
+ ${M?`<details class="nf" style="margin-top:10px"><summary class="btn r">+ Schedule a meeting</summary><form class="f" id="mtgf"><label class="w">Meeting<input name="title" required maxlength="120" placeholder="e.g. Weekly technical meeting"></label><label>Date<input type="date" name="date" required value="${addDays(TODAY,1)}"></label><label>Time<input type="time" name="time" value="10:00"></label><label>Discipline${dsel}</label><label>Place / link<input name="place" maxlength="200" placeholder="Site office, Teams link…"></label><label class="w">Agenda<textarea name="agenda" maxlength="1000"></textarea></label><div class="w"><b style="font-size:13px">Who attends</b> <span class="cnt">— they get a notification</span>${people([])}</div><div><button class="btn r" type="submit">Schedule and notify</button></div></form></details>`:''}
+ ${!M&&MREQ?`<form class="f" id="mrqf" style="margin-top:10px"><label class="w">What about<input name="title" required maxlength="120"></label><label>Discipline${dsel}</label><label>Preferred date<input type="date" name="date" value="${addDays(TODAY,1)}"></label><label>Preferred time<input type="time" name="time" value="10:00"></label><label class="w">Note<textarea name="agenda" maxlength="600"></textarea></label><div class="act"><button class="btn r" type="submit">Send to the manager</button><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink);height:44px" data-mreq="0">Cancel</button></div></form>`:''}
+ ${rq.length?`<p style="font-weight:600;margin:12px 0 4px">${M?'Meeting requests':'Your requests'} <span class="pill n">${rq.length}</span></p><div class="list flat">${rq.map(m=>`<div class="it"><span class="tag" style="background:var(--UR)">ASK</span><div><div class="t">${esc(m.title)}</div><div class="m"><span>${esc(pName(m.reqBy))}</span><span>${esc(m.g?gName(m.g):'General')}</span><span>Preferred <b class="n">${fd(m.date)} ${esc(m.time||'')}</b></span></div>${m.agenda?`<div class="cnt" style="margin:2px 0 0">${esc(m.agenda)}</div>`:''}${M?`<form class="f mapf" data-id="${esc(m.id)}" style="box-shadow:none;border:0;padding:0;margin:6px 0 0"><label>Date<input type="date" name="date" value="${esc(m.date||TODAY)}"></label><label>Time<input type="time" name="time" value="${esc(m.time||'10:00')}"></label><label>Place / link<input name="place" maxlength="200"></label><div class="w"><b style="font-size:13px">Who attends</b>${people([m.reqBy])}</div><div class="act"><button class="btn r" type="submit">✓ Approve and schedule</button><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink);height:44px" data-mtgno="${esc(m.id)}">Decline</button></div></form>`:'<div class="cnt">Waiting for the manager.</div>'}</div></div>`).join('')}</div>`:''}
+ ${past.length?`<details style="margin-top:10px"><summary class="cnt" style="cursor:pointer">Past meetings (${past.length})</summary>${tbl(past)}</details>`:''}</div>`}
 function vMeet(){
- const list=COL.actions.slice().sort((a,b)=>(a.st==='closed')-(b.st==='closed')||(a.due||'9').localeCompare(b.due||'9'));
+ const list=COL.actions.filter(a=>isMgr()||a.who===myPid()).sort((a,b)=>(a.st==='closed')-(b.st==='closed')||(a.due||'9').localeCompare(b.due||'9'));
  const open=list.filter(a=>a.st!=='closed'),late=open.filter(a=>a.due&&a.due<TODAY);
- return `<section class="sec"><h2>Weekly meeting</h2><p class="lead">Meeting decisions (MOM). Each action has an owner and a due date; overdue ones show in the alerts and the management snapshot.</p>${dbNote()}
+ return `<section class="sec"><h2>Weekly meeting</h2><p class="lead">The meeting schedule, then the decisions (MOM). Each action has an owner and a due date; overdue ones show in the alerts and the management snapshot.</p>${dbNote()}${mtgCard()}
  <div class="kp" style="margin-bottom:12px"><div><b>${nf(COL.rfi.length)}</b><span>RFIs</span></div><div class="${COL.rfi.filter(r=>r.st==='Open').length?'hot':''}"><b>${nf(COL.rfi.filter(r=>r.st==='Open').length)}</b><span>Open</span></div><div class="hot"><b>${nf(COL.rfi.filter(rfiLate).length)}</b><span>Past required date</span></div><div><b>${nf(COL.rfi.filter(r=>r.st==='Closed').length)}</b><span>Closed</span></div></div><p class="cnt"><a href="#rfi" style="color:var(--pri);font-weight:600">RFI register →</a> · BIM progress will show here once its log is added.</p>
  <h2 style="font-size:16px;margin:16px 0 10px">Meeting actions <span class="pill n">${nf(open.length)} open${late.length?` · ${nf(late.length)} overdue`:''}</span></h2>
- <details class="nf"><summary class="btn r">+ New action</summary><form class="f" id="af"><label class="w">Action<input name="txt" required maxlength="240"></label>
+ ${isMgr()?'':'<!--'}<details class="nf"><summary class="btn r">+ New action</summary><form class="f" id="af"><label class="w">Action<input name="txt" required maxlength="240"></label>
  <label>Owner<select name="who">${pOpt()}<option value="client">Client / consultant</option></select></label><label>Due<input type="date" name="due" value="${addDays(TODAY,7)}"></label><label>Meeting date<input type="date" name="mtg" value="${TODAY}"></label>
- <div style="align-self:end"><button class="btn r" type="submit">Add</button></div></form></details>
+ <div style="align-self:end"><button class="btn r" type="submit">Add</button></div></form></details>${isMgr()?'':'-->'}
  <div class="list">${list.length?list.map(a=>{const cl=a.st==='closed',lt=!cl&&a.due&&a.due<TODAY;
   return `<div class="it"><span class="tag" style="background:var(--${cl?'A':lt?'D':'UR'})">${cl?'✓':lt?'!':'•'}</span><div><div class="t" style="${cl?'text-decoration:line-through;color:var(--mut)':''}">${esc(a.txt)}</div><div class="m"><span>${a.who==='client'?'Client / consultant':esc(pName(a.who))}</span><span class="${lt?'late':''}">Due <b class="n">${fd(a.due)}</b></span><span>Meeting <b class="n">${fd(a.mtg)}</b></span></div>
   <div class="act"><button type="button" data-atog="${esc(a.id)}">${cl?'Reopen':'Close'}</button><button type="button" data-adel="${esc(a.id)}">Delete</button></div></div></div>`}).join(''):'<p class="cnt" style="padding:12px 0">No actions yet.</p>'}</div></section>`;
 }
 // ---------- issues (group chat)
 function refLinks(s){return esc(s).replace(/@([A-Z][A-Za-z]+)/g,'<b class="mn">@$1</b>').replace(/\b(811024-[A-Z0-9]+-[A-Z0-9]+-[A-Z0-9]+-[A-Z0-9]+-SPD-[A-Z]{2,4}-\d{4,7})\b/g,(m,r)=>`<a href="#" class="ref" data-ref="${r}">${r}</a>`)}
+const mentionsMe=tx=>{const q=person(myPid());return !!q&&String(tx||'').includes('@'+first(q.n))};
+const postFor=p=>{if(isMgr())return true;const me=myPid();return !!me&&(p.by===me||p.to===me||p.owner===me||(p.ment||[]).includes(me)||mentionsMe(p.text))};
 function vIssues(){
- const roots=COL.posts.filter(p=>!p.parent&&!p.deleted).sort((a,b)=>(b.lastTs||b.ts)-(a.lastTs||a.ts)).slice(0,150),me=myPid();
+ const roots=COL.posts.filter(p=>!p.parent&&!p.deleted&&postFor(p)).sort((a,b)=>(b.lastTs||b.ts)-(a.lastTs||a.ts)).slice(0,150),me=myPid();
  const reps=id=>COL.posts.filter(p=>p.parent===id&&!p.deleted).sort((a,b)=>a.ts-b.ts);
  const P=p=>{const r=reps(p.id),j=p.item?justOf(p.item):null,own=me&&(me===p.owner||me===p.to);
   return `<div class="card post ${p.kind}"><div class="ph"><span class="av" style="background:var(--${p.kind==='auto'?'D':p.kind==='order'?'gold':'pri'})">${p.kind==='auto'?'!':esc(first(pName(p.by)).slice(0,2))}</span><div><b>${p.kind==='auto'?'System':esc(pName(p.by))}</b><span class="cnt"> · ${new Date(p.ts).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</span>${p.kind==='order'?` <span class="pill">Order to ${esc(pName(p.to))} · due ${fd(p.due)}</span>`:''}</div></div>
@@ -854,13 +882,13 @@ function vIssues(){
   ${r.length?`<div class="thr">${r.map(x=>`<div class="rp"><b>${esc(first(pName(x.by)))}</b> ${refLinks(x.text)}<span class="cnt"> · ${new Date(x.ts).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}</span> ${delBtn('posts',x,1)}</div>`).join('')}</div>`:''}
   ${me?`<form class="rpf" data-parent="${esc(p.id)}"><input name="text" maxlength="600" placeholder="Reply… use @Name or a drawing number" required><button class="btn sm" type="submit">Reply</button></form>`:''}</div>`};
  return `<section class="sec"><h2>Issues</h2><p class="lead">One group chat for the team. Delays are posted automatically; the owner justifies from the post. Type @Name to mention someone, or a drawing number to link it.</p>${dbNote()}${whoAmI()}
- ${me?`<form class="f" id="pf"><label class="w">New post<textarea name="text" maxlength="1500" required placeholder="e.g. @Amr please resubmit the C-coded electrical drawings by Thursday"></textarea></label><div class="w chips">${PPL().map(p=>`<button type="button" class="chip" data-mention="${esc(first(p.n))}">@${esc(first(p.n))}</button>`).join('')}</div><div><button class="btn r" type="submit">Post</button></div></form>`:''}
+ ${me?`${isMgr()?`<form class="f" id="pf"><label class="w">New post<textarea name="text" maxlength="1500" required placeholder="e.g. @Amr please resubmit the C-coded electrical drawings by Thursday"></textarea></label><div class="w chips">${PPL().map(p=>`<button type="button" class="chip" data-mention="${esc(first(p.n))}">@${esc(first(p.n))}</button>`).join('')}</div><div><button class="btn r" type="submit">Post</button></div></form>`:`<div class="msg">Posts come from the manager. You see the ones that mention you or your items, and you can reply to them — the manager is told.</div>`}`:''}
  <div class="grid" style="gap:12px">${roots.map(P).join('')||'<div class="card"><p class="cnt">No posts yet. Late items will appear here automatically once the manager opens the page.</p></div>'}</div></section>`;
 }
 // ---------- justifications
 const REASONS=['Waiting for consultant','Waiting for another discipline','Design or scope change','Missing client information','Supplier or material data late','Workload','Other'];
 function vJust(){
- const LI=lateItems().filter(l=>inScope(l.g)),me=myPid(),missing=LI.filter(l=>!justOf(l.key)||justOf(l.key).st==='returned');
+ const me=myPid(),LI=lateItems().filter(l=>inScope(l.g)&&(isMgr()||!scopedMe()||l.owner===me||!l.owner)),missing=LI.filter(l=>!justOf(l.key)||justOf(l.key).st==='returned');
  const by=s=>COL.just.filter(j=>j.st===s).sort((a,b)=>b.ts-a.ts);
  const tabs=[['missing','Missing',missing.length],['submitted','To approve',by('submitted').length],['approved','Approved',by('approved').length],['returned','Returned',by('returned').length]];
  const rc=count(COL.just,j=>j.reason),mx=Math.max(1,...Object.values(rc));
@@ -913,8 +941,9 @@ const readTs=()=>{try{return +localStorage.getItem('vcc-read-'+(ME||'x'))||0}cat
 let delAsk=null;
 function delBtn(col,x,small){const me=myPid();if(!(isMgr()||(col==='posts'&&x.by&&x.by===me)))return '';const k=col+':'+x.id,on=delAsk===k;return `<button type="button" data-del2="${esc(k)}" style="${small?'height:26px;padding:0 8px;font-size:12px;':''}border:1px solid var(--line);border-radius:8px;background:${on?'var(--D)':'var(--card)'};color:${on?'#fff':'var(--mut)'}">${on?'Confirm delete':'Delete'}</button>`}
 async function softDel(col,id){const x=COL[col].find(y=>y.id===id);if(!x)return;await save(col,{...x,deleted:true,delBy:myPid()||'',delTs:Date.now()});audit((col==='posts'?'Post':'Notification')+' deleted',String(x.item||x.id),String(x.text||'').slice(0,120),'')}
-function bell(){try{hdrIcons()}catch(e){}const b=$('#bellN');if(!b)return;const rt=readTs(),n=COL.notes.filter(x=>x.ts>rt&&!x.deleted).length;b.textContent=n>99?'99+':n;b.hidden=!n}
+function bell(){try{hdrIcons()}catch(e){}const b=$('#bellN');if(!b)return;const rt=readTs(),n=myNotes().filter(x=>x.ts>rt).length;b.textContent=n>99?'99+':n;b.hidden=!n}
 setInterval(()=>{try{hdrIcons()}catch(e){}},30000);
+setTimeout(()=>{const o=document.getElementById('outBtn');if(o){if(!(window.VCC_HOST&&window.VCC_HOST.hosted))o.hidden=true;o.addEventListener('click',e=>{e.preventDefault();if(window.VCC_HOST&&window.VCC_HOST.signOut)window.VCC_HOST.signOut()})}},0);
 // header: unread messages and the OneDrive sync light (green = synced in the last hour, amber = late, red = problem)
 function hdrIcons(){const m=$('#msgN');if(m){const n=canSee('chat')?unreadAll():0;m.textContent=n>99?'99+':n;m.hidden=!n}
  const d=$('#syncDot');if(!d)return;const s=COL.settings.find(x=>x.id==='autosync');if(!s){d.hidden=true;return}d.hidden=false;
@@ -922,9 +951,9 @@ function hdrIcons(){const m=$('#msgN');if(m){const n=canSee('chat')?unreadAll():
  const st=err?'bad':(mins>75||run>75)?'warn':'ok',ago=m=>m<1?'just now':m<60?Math.round(m)+' min ago':Math.round(m/60)+' h ago';
  d.querySelector('i').className=st;d.title=st==='ok'?'Synced with OneDrive '+ago(mins):st==='warn'?'Last sync '+ago(mins)+' — late':'Sync problem — tap to see';d.setAttribute('aria-label',d.title)}
 function vNotes(){
- const rt=readTs(),ks=['all','late','rfi','just','order','sync'],a=COL.notes.filter(n=>!n.deleted).sort((x,y)=>y.ts-x.ts).filter(n=>nFilter==='all'||n.kind===nFilter).slice(0,200);
+ const rt=readTs(),ks=['all','late','rfi','just','order','sync'],a=myNotes().sort((x,y)=>y.ts-x.ts).filter(n=>nFilter==='all'||n.kind===nFilter).slice(0,200);
  setTimeout(()=>{try{localStorage.setItem('vcc-read-'+(ME||'x'),Date.now())}catch(e){}bell()},1500);
- return `<section class="sec"><h2>Notifications</h2><p class="lead">Every update the app sees: items becoming late, justifications, orders and data refreshes.</p>${dbNote()}
+ return `<section class="sec"><h2>Notifications</h2><p class="lead">${isMgr()?'Everything the app sees: items becoming late, justifications, orders, approvals and data refreshes.':'What concerns you and your disciplines: your late items, tasks, RFIs, meetings and replies.'}</p>${dbNote()}
  <div class="sh2"><div class="chips" style="margin:0">${ks.map(k=>`<button type="button" class="chip ${nFilter===k?'on':''}" data-nf="${k}">${k}</button>`).join('')}</div>${isMgr()&&a.length?`<button type="button" class="btn sm" style="background:${delAsk==='notes-all'?'var(--D)':'var(--NS)'};color:${delAsk==='notes-all'?'#fff':'var(--ink)'}" data-delall="1">${delAsk==='notes-all'?'Confirm: delete '+a.length+' notifications':'Delete all shown ('+a.length+')'}</button>`:''}</div>
  <div class="list">${a.map(n=>`<div class="it ${n.ts>rt?'unread':''}"><span class="tag" style="background:var(--${n.kind==='late'||n.kind==='aconex'?'D':n.kind==='just'?'UR':n.kind==='order'?'gold':'pri'})">${esc(n.kind.slice(0,3))}</span><div><div class="t">${refLinks(n.text)}</div><div class="m"><span class="n">${new Date(n.ts).toLocaleString('en-GB')}</span>${delBtn('notes',n,1)}</div></div></div>`).join('')||'<p class="cnt" style="padding:12px 0">None</p>'}</div></section>`;
 }
@@ -934,13 +963,13 @@ const HAS_AUTOSYNC=()=>!!COL.settings.find(s=>s.id==='autosync');
 const chgPending=()=>COL.chg.filter(c=>c.st==='pending').sort((a,b)=>a.ts-b.ts);
 const chgBehind=()=>COL.chg.filter(c=>c.st==='approved'&&!c.excelOk).sort((a,b)=>a.ts-b.ts);
 async function chgDecide(id,ok){if(!isMgr())return;const c=COL.chg.find(x=>x.id===id);if(!c||c.st!=='pending')return;
- if(!ok){await save('chg',{...c,st:'rejected',ap:myPid()||'',apAt:Date.now()});audit('Change rejected ('+c.kind.toUpperCase()+')',c.item,'',(c.diffs||[]).join(' · ').slice(0,200));note('chgr'+c.id,'chg',`Not approved: ${c.item} — ${(c.diffs||[]).join(' · ').slice(0,160)}`,c.item);return}
+ if(!ok){await save('chg',{...c,st:'rejected',ap:myPid()||'',apAt:Date.now()});audit('Change rejected ('+c.kind.toUpperCase()+')',c.item,'',(c.diffs||[]).join(' · ').slice(0,200));note('chgr'+c.id,'chg',`Not approved: ${c.item} — ${(c.diffs||[]).join(' · ').slice(0,160)}`,c.item,[c.by,'mgr']);return}
  const L=c.kind==='e1'?E1ALL:E2ALL,cur=L.find(x=>x.id===c.docId);
  if(c.type==='del'){if(cur)await del(c.kind,c.docId)}
  else if(c.type==='new'||!cur)await save(c.kind,{...c.doc,ts:Date.now(),by:c.by,src:'app (approved)'});
  else{const base=toDoc(cur,c.kind,cur._k||cur.k),pk={};(c.fields||[]).forEach(f=>pk[f]=c.doc[f]===undefined?null:c.doc[f]);await save(c.kind,{...base,...pk,id:c.docId,ord:cur.ord,ts:Date.now(),by:c.by,src:'app (approved)'})}
  await save('chg',{...c,st:'approved',ap:myPid()||'',apAt:Date.now()});audit('Change approved ('+c.kind.toUpperCase()+')',c.item,'',(c.diffs||[]).join(' · ').slice(0,200));
- note('chga'+c.id,'chg',`Approved: ${c.item} — ${(c.diffs||[]).join(' · ').slice(0,160)}.${HAS_AUTOSYNC()?' Document Control: update the Excel '+c.kind.toUpperCase()+' log too.':''}`,c.item)}
+ note('chga'+c.id,'chg',`Approved: ${c.item} — ${(c.diffs||[]).join(' · ').slice(0,160)}.${HAS_AUTOSYNC()?' Document Control: update the Excel '+c.kind.toUpperCase()+' log too.':''}`,c.item,[c.by,'log','mgr'])}
 function chgCard(){const P=chgPending(),B=chgBehind(),M=isMgr(),me=myPid();if(!P.length&&!B.length)return '';
  const row=(c,act)=>`<div class="it"><span class="tag" style="background:var(--${c.type==='del'?'D':c.type==='new'?'A':'UR'})">${c.kind.toUpperCase()}</span><div><div class="t">${esc(c.item)} <span class="cnt" style="margin:0">· ${c.type==='new'?'new item':c.type==='del'?'delete':'edit'}</span></div><div class="m"><span>${esc(first(pName(c.by))||'—')}</span><span>${new Date(c.ts).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</span></div><div class="cnt" style="margin:4px 0 0;color:var(--ink)">${(c.diffs||[]).map(esc).join('<br>')}</div>${act}</div></div>`;
  return `<div class="card" style="margin-bottom:14px;border-inline-start:4px solid var(--brand)"><h3 style="margin-top:0">Changes made in the app</h3><p class="cnt" style="margin:0 0 6px">The Excel logs are the master. A change made here goes to the manager first; once approved it shows in the app and stays until the Excel log has it too.</p>
@@ -951,6 +980,7 @@ function syncStatus(){const s=COL.settings.find(x=>x.id==='autosync');if(!s)retu
  const ln=k=>{const r=s[k]||{};return `<li class="${r.ok?'':'hi'}"><b class="n">${r.ok?'✓':'!'}</b><p>${k.toUpperCase()} ${r.ok?`— ${nf(r.rows||0)} rows · last change: ${nf(r.add||0)} new, ${nf(r.chg||0)} changed, ${nf(r.del||0)} removed${r.behind?` · ${r.behind} approved app change(s) not in Excel yet`:''}`:`— <span class="late">${esc(r.msg||'not synced')}</span>${r.detail&&isMgr()?`<details><summary class="cnt" style="cursor:pointer">Technical details</summary><ul class="cnt" style="margin:4px 0 0;padding-inline-start:18px">${r.detail.map(d=>`<li>${esc(d)}</li>`).join('')}</ul></details>`:''}`}</p></li>`};
  const stale=mins>75;
  return `<div class="card" style="margin-bottom:14px${stale||!(s.e1||{}).ok||!(s.e2||{}).ok?';border-inline-start:4px solid var(--D)':''}"><h3 style="margin-top:0">Automatic sync from OneDrive</h3><p class="cnt" style="margin:0 0 6px">Every 15 minutes. Last run <b>${ago(mins)}</b>${s.lastOk?` · last good sync ${ago((Date.now()-s.lastOk)/6e4)}`:''}.</p>${stale?'<div class="msg" style="color:var(--D)">The sync has not run for more than an hour. Open GitHub → vcc-tracker → Actions and check that "Sync from OneDrive" is enabled.</div>':''}<ul class="al">${ln('e1')}${ln('e2')}</ul>${!(s.e1||{}).ok||!(s.e2||{}).ok?'<p class="cnt">If a link stopped working: make a new "Anyone with the link — can view" link in OneDrive, then on GitHub open vcc-tracker → Settings → Secrets and variables → Actions, and update E1_URL or E2_URL.</p>':''}</div>`}
+const syncLine=()=>{const s=COL.settings.find(x=>x.id==='autosync');if(!s||!s.lastOk)return '';const m=(Date.now()-s.lastOk)/6e4;return `<p class="cnt" style="margin:0 0 8px">🟢 Last update from the Excel logs: <b>${new Date(s.lastOk).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</b> (${m<1?'just now':m<60?Math.round(m)+' min ago':Math.round(m/60)+' h ago'})</p>`};
 const syncAlarm=()=>{const s=COL.settings.find(x=>x.id==='autosync');if(!s||!(isMgr()||canEditLog()))return '';const bad=(Date.now()-(s.lastRun||0))/6e4>75||!(s.e1||{}).ok||!(s.e2||{}).ok;return bad?`<div class="msg" style="border-inline-start:4px solid var(--D)">⚠ The automatic sync from OneDrive has a problem. <a href="#sync" style="color:var(--pri);font-weight:600">See Sources &amp; sync →</a></div>`:''};
 function vSync(){
  const R=runAcx(),re=revErrors(),nn=E1.filter(x=>!x.no),st=[['Live E1 / E2 log',LIVE.e1&&LIVE.e2?1:0,'Kept in the app. Edited directly by Document Control, or synced from an uploaded Excel log. Export any time.'],['Aconex',0,'Postponed. Document Control records the Aconex codes and dates in the E1/E2 logs, so the logs are the single source.'],['Primavera P6 (XER)',XER?1:0,XER?'Loaded for comparison; planned dates come from '+(planSrc()==='xer'?'the XER':'the logs')+'.':'Optional: upload the XER to compare it with the logs, or to take the planned dates from it.'],['DataInsert (PO, MR, vendors)',0,'Needs an export or access to DataInsert.'],['SharePoint / OneDrive (automatic sync)',0,'Needs an app registration in Microsoft Entra by IT, plus a small server to read the files.'],['Outlook / Microsoft 365',0,'Later, through the same app registration, to send delay emails.'],['WhatsApp',0,'Needs a WhatsApp Business account.']];
@@ -971,11 +1001,18 @@ function vSync(){
  <section class="sec"><h2>Integration status</h2><div class="list">${st.map(s=>`<div class="it"><span class="tag" style="background:var(--${s[1]?'A':'NS'});color:${s[1]?'#fff':'var(--ink)'}">${s[1]?'✓':'—'}</span><div><div class="t">${s[0]} · <span class="${s[1]?'ok':'no'}">${s[1]?'Working':'Not connected'}</span></div><div class="m">${s[2]}</div></div></div>`).join('')}</div></section>`;
 }
 // ---------- settings
+function myAccess(){const p=person(myPid());if(!p)return '';const pg=pagesOf(p),all=pg==='*';
+ return `<section class="sec"><h2>My access</h2><p class="lead">Set by the manager. Ask the manager if you need to see something else.</p><div class="card"><table class="t"><tbody>
+ <tr><th style="width:38%">Name</th><td>${esc(p.n)}</td></tr><tr><th>Position</th><td>${esc(p.title||'—')}</td></tr><tr><th>Role</th><td>${esc(p.role)}</td></tr>
+ <tr><th>Disciplines</th><td>${seesAll(p)||!scopedMe()?'All disciplines':esc((p.d||[]).map(gName).join(', ')||'None yet')}</td></tr>
+ <tr><th>Duties</th><td>${esc(dutiesOf(p).map(k=>(DUTIES.find(d=>d[0]===k)||[k,k])[1]).join(', ')||'—')}</td></tr>
+ <tr><th>Pages</th><td>${all?'Every page':esc(pg.filter(k=>ROUTES[k]||k==='disc').map(pageLabel).join(', '))}</td></tr>
+ <tr><th>Email</th><td>${esc(p.email||'—')}</td></tr></tbody></table></div></section>`}
 function vSettings(){
  const S=SET(),off=S.off||{},M=isMgr(),ro=M?'':'disabled';
  return `${canViewAs()&&!VIEWAS?`<section class="sec"><h2>Test the app as someone else</h2><p class="lead">See exactly what a team member sees — their menu, disciplines and pages. Read-only: nothing is saved while you do this.</p><div class="card"><div class="act" style="margin:0;gap:10px;align-items:center"><select id="viewasSel" style="height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;min-width:240px;background:var(--bg)">${PPL().filter(p=>p.id!==myPid()).map(p=>`<option value="${esc(p.id)}">${esc(p.n)} · ${esc(p.role)}${(p.d||[]).length?' · '+esc(p.d.map(gName).join(', ')):''}</option>`).join('')}</select><button type="button" class="btn r" data-viewas="pick">👁 View as</button></div><p class="cnt" style="margin:8px 0 0">For a full test account with every permission, add a person with the <b>Developer</b> role and their own email (+ Add team member).</p></div></section>`:''}<section class="sec"><h2>Settings</h2>${dbNote()}${whoAmI()}${!M?'<p class="cnt">Only the manager can change settings. You can link yourself to your name with “This is me”.</p>':''}</section>
  ${myPid()?(()=>{const me=person(myPid());return `<section class="sec"><h2>My WhatsApp</h2><p class="lead">Link your WhatsApp so the team can notify you there when a new message is waiting for you in the app.</p><div class="card"><form class="f" id="myw" style="box-shadow:none;border:0;padding:0;margin:0"><label>WhatsApp number (with country code)<input name="mobile" value="${esc(me.mobile||'')}" placeholder="+966 5x xxx xxxx" inputmode="tel" maxlength="30"></label><label style="display:flex;gap:8px;align-items:center;align-self:end;font-size:14px;color:var(--ink)"><input type="checkbox" name="wa" ${me.wa===false?'':'checked'} style="width:20px;height:20px"> Notify me on WhatsApp</label><div style="align-self:end;display:flex;gap:8px;flex-wrap:wrap"><button class="btn r" type="submit">Save</button>${waNum(me.mobile)?`<a class="btn sm" style="background:#1f8f4e;height:44px" href="https://wa.me/${waNum(me.mobile)}?text=${encodeURIComponent('Test from the Technical Office Control Center ✓')}" target="_blank" rel="noopener">Test my number</a>`:''}</div></form><p class="cnt" style="margin:8px 0 0">${waNum(me.mobile)?(me.wa===false?'Notifications are off.':'✓ Linked: '+esc(me.mobile)):'Not linked yet.'}</p></div></section>`})():''}
- <section class="sec"><h2>People & access</h2><p class="lead">The role decides which pages a person sees; engineers and back-office see only their own disciplines in the logs. Disciplines: ${ALLG.join(', ')}.</p>
+ ${M?`<section class="sec"><h2>People & access</h2><p class="lead">The role decides which pages a person sees; engineers and back-office see only their own disciplines in the logs. Disciplines: ${ALLG.join(', ')}.</p>
  <div class="card" style="margin-bottom:14px"><h3>How the team signs in</h3>${HOSTED?`<p class="cnt" style="margin:0 0 8px">Write the person's email on their row, then press <b>Create login</b>. They get an email with a link to set their own password, and then sign in on this site with their email and password. Only people you create a login for can open the site.</p>`:`<p class="cnt" style="margin:0 0 8px">Each person signs in with their own Claude account — no separate username or password is kept in this app. 1) Share this page with the person's email from the Share menu (top right). 2) They open the link and sign in. 3) If their email matches the one below they are recognised at once; otherwise they press “This is me” on their row and you approve it here. Until then they see the page as a Viewer.</p>`}
  <div class="scroll"><table class="t"><thead><tr><th>Role</th><th>Pages</th></tr></thead><tbody>${ROLES.map(r=>`<tr><td><b>${r}</b></td><td class="cnt">${ACCESS[r]==='*'?'Everything, including settings, emails, sources and audit':ACCESS[r].map(k=>k==='disc'?'Discipline pages':(ROUTES[k]||[k])[0]).join(' · ')}</td></tr>`).join('')}</tbody></table></div></div>
  <div class="scroll card"><table class="t"><thead><tr><th>Name</th><th>Title</th><th>Role (access)</th><th>Disciplines</th><th>Duties</th><th>Email</th><th>WhatsApp mobile</th><th>Sign-in</th></tr></thead><tbody>${PPL().map(p=>{const me=p.uid&&p.uid===ME;
@@ -992,7 +1029,7 @@ function vSettings(){
  <section class="sec"><h2>Email templates</h2><p class="lead">Fields: {Name} {DocNo} {Title} {Target} {Days} {Status} {By} {Count} {List} {Manager}</p>${Object.keys(TPL).map(k=>{const tp=tpl(k);return `<form class="f tplf" data-tpl="${k}"><label class="w">${k} — subject<input name="s" value="${esc(tp.s)}" ${ro}></label><label class="w">Body<textarea name="b" style="height:150px" ${ro}>${esc(tp.b)}</textarea></label>${M?'<div><button class="btn" type="submit">Save template</button></div>':''}</form>`}).join('')}
  <h3 style="margin-top:18px">Your own templates</h3><p class="cnt">Any email you send often — reminders, requests, meeting notes. Fields: {Name} {Manager} {Date} {Project} {Discipline} {Role}. Use them from Delay emails → “Write from a template”.</p>
  ${(S.ctpl||[]).map(c=>`<form class="f ctplf" data-ct="${esc(c.id)}"><label>Template name<input name="n" value="${esc(c.n)}" maxlength="60" ${ro}></label><label class="w">Subject<input name="s" value="${esc(c.s)}" maxlength="200" ${ro}></label><label class="w">Body<textarea name="b" style="height:150px" maxlength="3000" ${ro}>${esc(c.b)}</textarea></label>${M?`<div class="act"><button class="btn" type="submit">Save template</button><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink);height:44px" data-ctdel="${esc(c.id)}">Delete</button></div>`:''}</form>`).join('')||'<p class="cnt">None yet.</p>'}
- ${M?'<button type="button" class="btn r" data-ctnew="1">+ New email template</button>':''}</section>`;
+ ${M?'<button type="button" class="btn r" data-ctnew="1">+ New email template</button>':''}</section>`:myAccess()}`;
 }
 function vAudit(){
  const a=COL.audit.slice().sort((x,y)=>y.ts-x.ts).slice(0,300);
@@ -1126,8 +1163,9 @@ function rfiAconexBox(r){const ax=r.aconex||{},me=myPid();
  h+=`<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Send for Aconex upload</h3>${ok?`<p class="ok" style="margin:0 0 8px">✓ ${(r.cc||[]).length?'Every discipline reviewed it — no clashes.':'Nobody was picked for review.'}</p>`:`<p class="late" style="margin:0 0 8px">${wait?wait+' still to review':''}${wait&&imp?' · ':''}${imp?imp+' clash'+(imp>1?'es':'')+' reported':''} — you can send it once every discipline says no impact.</p>`}
  ${opts?`<form class="f" id="rfiaxf" data-id="${esc(r.id)}" style="box-shadow:none;border:0;padding:0;margin:0"><label>Send to<select name="to" ${ok?'':'disabled'}>${opts}</select></label><label class="w">Note (optional)<input name="note" maxlength="300" ${ok?'':'disabled'}></label><div class="w act"><button class="btn r" type="submit" ${ok?'':'disabled'}>✉ ${ax.st==='sent'?'Send again':'Email'}</button>${(r.files||[]).length?`<button type="button" class="btn sm" data-rfizip="${esc(r.id)}">⬇ All files (.zip) to attach</button>`:''}</div></form><p class="cnt" style="margin:6px 0 0">Opens your email app with the RFI details and the link to its files, addressed to that person, and tells them in the app.</p>`:'<p class="cnt">Add an email for Document Control in Settings first.</p>'}</div>`;
  return h}
+const rfiFor=r=>{const me=myPid();return !scopedMe()||r.by===me||(r.cc||[]).includes(me)||inScope(r.g)};
 function vRfi(){
- const me=myPid(),todo=myRfiTodo(),all=COL.rfi.slice().sort((a,b)=>(b.ts||0)-(a.ts||0));
+ const me=myPid(),todo=myRfiTodo(),all=COL.rfi.filter(rfiFor).sort((a,b)=>(b.ts||0)-(a.ts||0));
  const f=all.filter(r=>rfiF==='all'||(rfiF==='mine'?(r.cc||[]).includes(me)&&!((r.resp||{})[me])&&r.st!=='Closed':rfiF==='late'?rfiLate(r):rfiF==='impact'?Object.values(r.resp||{}).some(s=>s.s==='impact'):rfiF==='ready'?!(r.aconex&&r.aconex.st)&&(r.cc||[]).length&&rfiClear(r)&&r.st!=='Closed':rfiF==='aconex'?r.aconex&&r.aconex.st==='sent':r.st===rfiF));
  const cnt=count(all,r=>r.st),can=!!me&&myRole()!=='Viewer'||isMgr();
  const tabs=[['all','All',all.length],['mine','For my review',todo.length],['Open','Open',cnt.Open||0],['late','Past required date',all.filter(rfiLate).length],['impact','Clash reported',all.filter(r=>Object.values(r.resp||{}).some(s=>s.s==='impact')).length],['ready','Ready for Aconex',all.filter(r=>!(r.aconex&&r.aconex.st)&&(r.cc||[]).length&&rfiClear(r)&&r.st!=='Closed').length],['aconex','Sent for Aconex',all.filter(r=>r.aconex&&r.aconex.st==='sent').length],['Answered','Answered',cnt.Answered||0],['Closed','Closed',cnt.Closed||0]];
@@ -1173,13 +1211,13 @@ async function saveRfi(f){
  r.files=((old&&old.files)||[]).filter(x=>!RFIDEL.has(x.id)).concat(added0);RFIDEL=new Set();
  await save('rfi',r);if(gone.length)rfiDropFiles(gone);if(added0.length||gone.length)audit('RFI attachments',r.no,gone.map(x=>x.name).join(', '),added0.map(x=>x.name).join(', '));const added=cc.filter(p=>!(old&&(old.cc||[]).includes(p)));
  audit(old?'RFI edited':'RFI raised',r.no,'',r.subj+(added.length?' · for review: '+added.map(p=>first(pName(p))).join(', '):''));
- if(added.length)note('rfi'+r.id+hsh(added.join()),'rfi',`${r.no} — ${r.subj}: for review by ${added.map(p=>pName(p)).join(', ')}`,r.no);
+ if(added.length)note('rfi'+r.id+hsh(added.join()),'rfi',`${r.no} — ${r.subj}: for review by ${added.map(p=>pName(p)).join(', ')}`,r.no,['mgr',...added]);
  rfiNew=null;rfiWA=added.length?r.id:null;render();
 }
 async function respondRfi(id,s,c){const r=COL.rfi.find(x=>x.id===id),me=myPid();if(!r||!me)return;if(s==='impact'&&!c.trim()){flash('Please say how it affects your work.');return}
  const resp={...(r.resp||{}),[me]:{s,c:c.trim().slice(0,1500),ts:Date.now()}};await save('rfi',{...r,resp,upd:Date.now()});
  audit('RFI review',r.no,'',(s==='impact'?'affects work: ':'no impact ')+c.trim().slice(0,120));
- note('rfr'+r.id+me+Date.now(),s==='impact'?'late':'rfi',`${pName(me)} ${s==='impact'?'reports a CLASH on':'saw'} ${r.no}${c.trim()?': '+c.trim().slice(0,120):''}`,r.no);
+ note('rfr'+r.id+me+Date.now(),s==='impact'?'late':'rfi',`${pName(me)} ${s==='impact'?'reports a CLASH on':'saw'} ${r.no}${c.trim()?': '+c.trim().slice(0,120):''}`,r.no,['mgr',r.by]);
  if(s==='impact')save('posts',{id:'rfic'+r.id+me,kind:'auto',item:r.no,text:`Clash on ${r.no} — ${r.subj}: ${pName(me)} says it affects their work. ${c.trim()}`.slice(0,900),by:'system',owner:r.by,ts:Date.now()});
  closeDlg();
 }
@@ -1236,7 +1274,7 @@ async function planSend(){
 
 // ================= SITE: IRs → quantities (take-off) → payment certificates =================
 // Collections: boq (contract items), ir (inspection requests), tko (take-off per IR), cert (payment certificates)
-const DUTIES=[['log','Updates the E1/E2 logs (Sources & sync, Aconex)'],['ir','Registers IRs'],['tko','Take-off (quantities)'],['cert','Prepares certificates'],['certok','Approves certificates']];
+const DUTIES=[['log','Updates the E1/E2 logs (Sources & sync, Aconex)'],['tasks','Adds tasks for others'],['sys','Gets the system notifications (manager deputy)'],['ir','Registers IRs'],['tko','Take-off (quantities)'],['cert','Prepares certificates'],['certok','Approves certificates']];
 // duties saved before the 'log' duty existed keep Document Control's log access
 const dutiesOf=p=>{if(!p)return [];const d=p.duties||ROLEDUTY[p.role]||[];return p.duties&&!p.dutyV&&p.role==='Document Control'&&!d.includes('log')?d.concat(['log']):d};
 const hasDuty=d=>{if(isMgr())return true;return dutiesOf(person(myPid())).includes(d)};
@@ -1320,7 +1358,7 @@ function irDetail(id,edit){
 async function saveIr(f){const o=Object.fromEntries(new FormData(f).entries()),id=f.dataset.id,old=id?COL.ir.find(x=>x.id===id):null,no=o.no.trim();
  if(!old&&COL.ir.some(x=>x.no===no)){flash('This IR number already exists.');return}
  const r={...(old||{}),id:old?old.id:'ir'+hsh(no)+sid(no).slice(-10),no,date:o.date||TODAY,disc:o.disc.trim(),loc:o.loc.trim(),desc:o.desc.trim(),boq:o.boq.split(/[,;]+/).map(s=>s.trim()).filter(Boolean),st:o.st,insp:o.insp||'',rm:o.rm.trim(),ts:Date.now(),by:old?old.by:(myPid()||'')};
- await save('ir',r);audit(old?'IR edited':'IR registered',no,old?old.st:'',r.st);if(!old||old.st!==r.st)note('irn'+r.id+r.st,'sync',`${no} — ${r.desc||''}: ${IRN[r.st]}`,no);closeDlg();
+ await save('ir',r);audit(old?'IR edited':'IR registered',no,old?old.st:'',r.st);if(!old||old.st!==r.st)note('irn'+r.id+r.st,'sync',`${no} — ${r.desc||''}: ${IRN[r.st]}`,no,['mgr',r.by]);closeDlg();
 }
 
 // ---------- take-off (quantity surveyor)
@@ -1371,7 +1409,7 @@ function certPatch(fn){const c=COL.cert.find(x=>x.id===CERT.id);if(!c)return;con
 function setLine(n,ir,boq,q){n.lines=n.lines.filter(l=>!(l.ir===ir&&l.boq===boq));if(q>0)n.lines.push({ir,boq,q})}
 async function certCreate(f){const o=Object.fromEntries(new FormData(f).entries()),n=+f.dataset.n,prev=certSorted().slice(-1)[0];
  const c={id:'c'+uid(),n,owner:o.owner,from:o.from||'',to:o.to||'',due:o.due||'',st:'Preparing',lines:[],ded:prev?(prev.ded||[]).map(d=>({...d})):[{n:'Retention',t:'%',v:10}],by:myPid()||'',ts:Date.now()};
- await save('cert',c);audit('Certificate #'+n+' started','',"",'prepared by '+pName(o.owner));note('cert'+c.id,'order',`Certificate #${n} started — prepared by ${pName(o.owner)}, due ${fd(o.due)}`);
+ await save('cert',c);audit('Certificate #'+n+' started','',"",'prepared by '+pName(o.owner));note('cert'+c.id,'order',`Certificate #${n} started — prepared by ${pName(o.owner)}, due ${fd(o.due)}`,'',['mgr',o.owner]);
  const p=person(o.owner);if(IS_OWNER&&p&&p.uid&&p.uid!==ME&&DB){await DB.collection('dm/'+p.uid+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'order',due:o.due||addDays(TODAY,3),st:'open',text:`Payment certificate #${n}: ${o.msg||''}`,ts:Date.now()}).catch(()=>{})}
  SITEMSG=`Certificate #${n} created${p&&p.uid?' and sent to '+p.n+' in Messages':''}.`;CERT={id:c.id};render();
 }
@@ -1456,6 +1494,9 @@ M.addEventListener('click',e=>{
  if(b=g('[data-ctnew]')){if(!isMgr())return;const S=SET(),l=(S.ctpl||[]).concat([{id:'ct'+uid(),n:'New template',s:'',b:'Dear {Name},\n\n\n\nRegards,\n{Manager}'}]);save('settings',{...S,id:'main',ctpl:l});return}
  if(b=g('[data-ctdel]')){if(!isMgr())return;const S=SET();save('settings',{...S,id:'main',ctpl:(S.ctpl||[]).filter(x=>x.id!==b.dataset.ctdel)});audit('Email template deleted',b.dataset.ctdel,'','');return}
  if(b=g('[data-ctgo]')){ctDraft();return}
+ if(b=g('[data-mreq]')){MREQ=b.dataset.mreq==='1';flip=true;render();return}
+ if(b=g('[data-mtgdel]')){if(!isMgr())return;const m=COL.mtgs.find(x=>x.id===b.dataset.mtgdel);if(m){save('mtgs',{...m,deleted:true});note('mc'+m.id,'order',`Meeting cancelled: ${m.title} — ${fd(m.date)} ${m.time||''}`,'',m.att||[])}return}
+ if(b=g('[data-mtgno]')){if(!isMgr())return;const m=COL.mtgs.find(x=>x.id===b.dataset.mtgno);if(m){save('mtgs',{...m,st:'declined'});note('mn'+m.id,'order',`Your meeting request was declined: ${m.title}`,'',[m.reqBy])}return}
  if(b=g('[data-padd]')){personDlg(null);return}
  if(b=g('[data-pedit]')){personDlg(b.dataset.pedit);return}
  if(b=g('[data-guest]')){guestOK=true;flip=true;render();return}
@@ -1476,7 +1517,7 @@ M.addEventListener('click',e=>{
  if(b=g('[data-certall]')){const ir=b.dataset.certall,t=tkoOf(ir),c=COL.cert.find(x=>x.id===CERT.id);if(!t||!c)return;const on=b.checked;certPatch(n=>t.lines.forEach(l=>setLine(n,ir,l.boq,on?+l.q-certQty(ir,l.boq,c.id):0)));return}
  if(b=g('[data-dedadd]')){certPatch(n=>n.ded.push({n:'Deduction',t:'%',v:0}));return}
  if(b=g('[data-deddel]')){const i=+b.dataset.deddel;certPatch(n=>n.ded.splice(i,1));return}
- if(b=g('[data-certst]')){const c=COL.cert.find(x=>x.id===CERT.id),st=b.dataset.certst;if(!c)return;clearTimeout(certSave);save('cert',{...c,st,[st.toLowerCase()+'At']:Date.now()});audit('Certificate #'+c.n,'',c.st,st);note('cst'+c.id+st+Date.now(),'order',`Certificate #${c.n} is now ${st}`);
+ if(b=g('[data-certst]')){const c=COL.cert.find(x=>x.id===CERT.id),st=b.dataset.certst;if(!c)return;clearTimeout(certSave);save('cert',{...c,st,[st.toLowerCase()+'At']:Date.now()});audit('Certificate #'+c.n,'',c.st,st);note('cst'+c.id+st+Date.now(),'order',`Certificate #${c.n} is now ${st}`,'',['mgr',c.owner]);
   if(st==='Submitted'&&!IS_OWNER&&ME&&DB)DB.collection('dm/'+ME+'/m').doc('x'+uid()).set({id:'x'+uid(),from:ME,kind:'msg',text:`Payment certificate #${c.n} is ready for your review: gross ${money(certTotals(c).gross)}, net ${money(certTotals(c).net)}.`,ts:Date.now()}).catch(()=>{});return}
  if(b=g('[data-certdel]')){const c=COL.cert.find(x=>x.id===b.dataset.certdel);if(c){del('cert',c.id);audit('Certificate deleted','#'+c.n,'','');CERT=null}return}
  if(b=g('[data-planf]')){planF[b.dataset.planf]=b.dataset.v;render();return}
@@ -1514,11 +1555,11 @@ M.addEventListener('click',e=>{
  if(b=g('[data-mention]')){const ta=$('#pf textarea');if(ta){ta.value+=(ta.value&&!/\s$/.test(ta.value)?' ':'')+'@'+b.dataset.mention+' ';ta.focus()}return}
  if(b=g('[data-ord]')){const o=$('#ord-'+CSS.escape(b.dataset.ord));if(o)o.hidden=!o.hidden;return}
  if(b=g('[data-ordgo]')){const id=b.dataset.ordgo,box=$('#ord-'+CSS.escape(id)),p=COL.posts.find(x=>x.id===id),to=box.querySelector('[data-ordto]').value,due=box.querySelector('[data-orddue]').value;if(!to)return;
-  const o={id:'o'+uid(),kind:'order',by:myPid()||'',to,due,ack:false,item:p&&p.item||'',text:`${first(pName(to))}: please act on this by ${fd(due)}. ${p?p.text:''}`.slice(0,900),ts:Date.now()};save('posts',o);audit('Order given',o.item,'',pName(to)+' due '+due);note('n'+o.id,'order',`Order to ${pName(to)} due ${fd(due)}`,o.item);return}
- if(b=g('[data-ack]')){const p=COL.posts.find(x=>x.id===b.dataset.ack);if(p){save('posts',{...p,ack:true,ackOn:TODAY});audit('Order acknowledged',p.item,'no','yes');note('na'+p.id,'order',`${pName(p.to)} acknowledged the order`,p.item)}return}
- if(b=g('[data-japp]')){const j=COL.just.find(x=>x.id===b.dataset.japp);if(j){save('just',{...j,st:'approved',forecast:j.newDate,decidedBy:myPid(),decidedTs:Date.now()});audit('Justification approved',j.item,fd(j.target),fd(j.newDate));note('nj'+j.id+'a','just',`Justification approved for ${j.item}: new forecast ${fd(j.newDate)}`,j.item)}return}
+  const o={id:'o'+uid(),kind:'order',by:myPid()||'',to,due,ack:false,item:p&&p.item||'',text:`${first(pName(to))}: please act on this by ${fd(due)}. ${p?p.text:''}`.slice(0,900),ts:Date.now()};save('posts',o);audit('Order given',o.item,'',pName(to)+' due '+due);note('n'+o.id,'order',`Order to ${pName(to)} due ${fd(due)}`,o.item,['mgr',to]);return}
+ if(b=g('[data-ack]')){const p=COL.posts.find(x=>x.id===b.dataset.ack);if(p){save('posts',{...p,ack:true,ackOn:TODAY});audit('Order acknowledged',p.item,'no','yes');note('na'+p.id,'order',`${pName(p.to)} acknowledged the order`,p.item,['mgr',p.by])}return}
+ if(b=g('[data-japp]')){const j=COL.just.find(x=>x.id===b.dataset.japp);if(j){save('just',{...j,st:'approved',forecast:j.newDate,decidedBy:myPid(),decidedTs:Date.now()});audit('Justification approved',j.item,fd(j.target),fd(j.newDate));note('nj'+j.id+'a','just',`Justification approved for ${j.item}: new forecast ${fd(j.newDate)}`,j.item,['mgr',j.owner])}return}
  if(b=g('[data-jret]')){const j=COL.just.find(x=>x.id===b.dataset.jret),i=$(`[data-jnote="${CSS.escape(b.dataset.jret)}"]`),n=(i&&i.value||'').trim();if(!n){if(i){i.focus();i.placeholder='A note is required to return'}return}
-  if(j){save('just',{...j,st:'returned',mnote:n.slice(0,300),decidedBy:myPid(),decidedTs:Date.now()});audit('Justification returned',j.item,'submitted',n);note('nj'+j.id+'r'+Date.now(),'just',`Justification returned for ${j.item}: ${n}`,j.item)}return}
+  if(j){save('just',{...j,st:'returned',mnote:n.slice(0,300),decidedBy:myPid(),decidedTs:Date.now()});audit('Justification returned',j.item,'submitted',n);note('nj'+j.id+'r'+Date.now(),'just',`Justification returned for ${j.item}: ${n}`,j.item,['mgr',j.owner])}return}
  if(b=g('[data-mcopy]')){const d=drafts().find(x=>x.id===b.dataset.mcopy);if(d){try{navigator.clipboard.writeText(d.subj+'\n\n'+d.body).then(()=>{b.textContent='Copied ✓'},()=>{b.textContent='Select the text and copy'})}catch(x){}}return}
  if(b=g('[data-msent]')){const d=drafts().find(x=>x.id===b.dataset.msent);if(d){save('mails',{id:d.id,to:d.to,subj:d.subj,on:TODAY,ts:Date.now(),by:myPid()});audit('Delay email sent',d.subj,'',pName(d.to))}return}
  if(b=g('[data-meis]')){if(!ME)return;const pid=b.dataset.meis,q=person(pid);if(!q)return;
@@ -1544,11 +1585,15 @@ M.addEventListener('submit',e=>{
  if(f.id==='certnf'){certCreate(f);return}
  if(f.id==='chatf'){sendDM(f.dataset.pid,o);return}
  if(f.id==='myw'){const q=person(myPid());if(!q)return;const mob=(o.mobile||'').trim().slice(0,30),wa=!!o.wa;if(mob&&waNum(mob).length<8){flash('Please enter the full number with country code.');return}save('people',{...q,mobile:mob,wa});audit('WhatsApp linked',q.n,q.mobile||'',mob+(wa?'':' (notifications off)'));flash('Saved.');return}
- if(f.id==='tf'){const k={id:'t'+uid(),title:o.title.trim(),g:o.g,who:o.who,due:o.due,pri:o.pri,doc:(o.doc||'').trim(),st:0,by:me,ts:Date.now()};save('tasks',k);audit('Task added',k.title,'',pName(k.who));return}
+ if(f.id==='mtgf'){if(!isMgr())return;const att=new FormData(f).getAll('att'),m={id:'mt'+uid(),title:o.title.trim().slice(0,120),date:o.date,time:o.time||'',g:o.g||'',place:(o.place||'').trim().slice(0,200),agenda:(o.agenda||'').trim().slice(0,1000),att,st:'scheduled',by:me,ts:Date.now()};save('mtgs',m);audit('Meeting scheduled',m.title,'',fd(m.date)+' '+m.time);note('mt'+m.id,'order',`Meeting: ${m.title} — ${fd(m.date)} ${m.time}${m.place?' · '+m.place:''}. You are invited.`,'',att);f.reset();flash('Meeting scheduled — '+att.length+' attendee(s) notified.');return}
+ if(f.id==='mrqf'){if(!me)return;const m={id:'mt'+uid(),title:o.title.trim().slice(0,120),date:o.date||'',time:o.time||'',g:o.g||'',agenda:(o.agenda||'').trim().slice(0,600),att:[me],st:'requested',reqBy:me,by:me,ts:Date.now()};save('mtgs',m);note('mr'+m.id,'order',`${pName(me)} asks for a meeting: ${m.title}${m.g?' ('+gName(m.g)+')':''} — preferred ${fd(m.date)} ${m.time}`,'','mgr');MREQ=false;flash('Sent to the manager.');return}
+ if(f.classList.contains('mapf')){if(!isMgr())return;const m=COL.mtgs.find(x=>x.id===f.dataset.id);if(!m)return;const att=new FormData(f).getAll('att');save('mtgs',{...m,date:o.date,time:o.time||'',place:(o.place||'').trim().slice(0,200),att:att.length?att:[m.reqBy],st:'scheduled',ap:me});note('mt'+m.id,'order',`Meeting: ${m.title} — ${fd(o.date)} ${o.time||''}${o.place?' · '+o.place:''}. You are invited.`,'',att.length?att:[m.reqBy]);return}
+ if(f.id==='tf'){if(!canAddTask())return;const tt=o.title.trim(),k={id:'t'+uid(),title:tt,g:o.g,who:o.who,due:o.due,pri:o.pri,doc:(o.doc||'').trim(),st:0,by:me,ts:Date.now(),ment:COL.people.filter(q=>tt.includes('@'+first(q.n))).map(q=>q.id)};save('tasks',k);audit('Task added',k.title,'',pName(k.who));note('tk'+k.id,'order',`New task from ${pName(me)}: ${tt.slice(0,140)} — due ${fd(k.due)}`,k.doc,[k.who,...k.ment]);return}
  if(f.id==='af'){save('actions',{id:'a'+uid(),txt:o.txt.trim(),who:o.who,due:o.due,mtg:o.mtg,st:'open',by:me,ts:Date.now()});audit('Meeting action added',o.txt.trim(),'','');return}
- if(f.id==='uf'){save('updates',{id:'u'+uid(),who:o.who,date:o.date,done:o.done.trim(),next:(o.next||'').trim(),iss:(o.iss||'').trim(),ts:Date.now()});f.reset();return}
- if(f.id==='pf'){const tx=(o.text||'').trim();if(!tx)return;const p={id:'p'+uid(),kind:'post',by:me,text:tx.slice(0,1500),ts:Date.now()};save('posts',p);COL.people.forEach(q=>{if(tx.includes('@'+first(q.n)))note('nm'+p.id+q.id,'order',`${pName(me)} mentioned ${q.n}: ${tx.slice(0,120)}`)});f.reset();return}
- if(f.classList.contains('rpf')){const tx=(o.text||'').trim();if(!tx)return;const par=f.dataset.parent;save('posts',{id:'r'+uid(),parent:par,kind:'reply',by:me,text:tx.slice(0,600),ts:Date.now()});const rt=COL.posts.find(x=>x.id===par);if(rt)save('posts',{...rt,lastTs:Date.now()});return}
+ if(f.id==='uf'){const who=isMgr()?o.who:me;if(!who)return;const id='u'+uid();save('updates',{id,who,date:o.date,done:o.done.trim(),next:(o.next||'').trim(),iss:(o.iss||'').trim(),ts:Date.now()});note('up'+id,'order',`${pName(who)} posted the daily update for ${fd(o.date)}${(o.iss||'').trim()?' — with issues':''}`,'','mgr');f.reset();flash('Update posted.');return}
+ if(f.id==='pf'){if(!isMgr())return;const tx=(o.text||'').trim();if(!tx)return;const p={id:'p'+uid(),kind:'post',by:me,text:tx.slice(0,1500),ts:Date.now(),ment:COL.people.filter(q=>tx.includes('@'+first(q.n))).map(q=>q.id)};save('posts',p);COL.people.forEach(q=>{if(tx.includes('@'+first(q.n)))note('nm'+p.id+q.id,'order',`${pName(me)} mentioned ${q.n}: ${tx.slice(0,120)}`,'',[q.id])});f.reset();return}
+ if(f.classList.contains('rpf')){const tx=(o.text||'').trim();if(!tx)return;const par=f.dataset.parent,rt=COL.posts.find(x=>x.id===par);if(!rt||!postFor(rt))return;const rid='r'+uid();save('posts',{id:rid,parent:par,kind:'reply',by:me,text:tx.slice(0,600),ts:Date.now()});save('posts',{...rt,lastTs:Date.now()});
+  const others=[rt.by,rt.owner,rt.to,...(rt.ment||[])].filter(x=>x&&x!=='system'&&x!==me);note('rp'+rid,'order',`${pName(me)} replied on “${String(rt.text).slice(0,70)}”: ${tx.slice(0,110)}`,rt.item||'',isMgr()?others:['mgr',rt.by]);return}
  if(f.classList.contains('jf')){const key=f.dataset.key,l=lateItems().find(x=>x.key===key);if(!l)return;const old=justOf(key);
   const j={id:old?old.id:'j'+uid(),item:key,title:l.title,owner:l.owner,target:l.target,late:l.late,reason:o.reason,root:(o.root||'').trim().slice(0,800),newDate:o.newDate,waiting:(o.waiting||'').trim().slice(0,100),st:'submitted',by:me,ts:Date.now()};
   save('just',j);audit('Justification submitted',key,old?old.st:'',o.reason+' → '+fd(o.newDate));note('nj'+j.id+'s'+j.ts,'just',`${pName(l.owner)} justified ${key}: ${o.reason}, new date ${fd(o.newDate)}`,key);return}
@@ -1582,11 +1627,11 @@ $('#dlg').addEventListener('submit',e=>{e.preventDefault();const F=e.target;
   if(F.id==='personf'){savePerson(F);return}
   if(F.id==='repf'){const sel=repSel(),m=$('#repmsg');REPSEL=sel;if((e.submitter&&e.submitter.value)==='save')saveSnap(sel,m);else shareSnap(sel,m);return}
   if(F.id==='rfiaxf'){const r=COL.rfi.find(x=>x.id===F.dataset.id),o=Object.fromEntries(new FormData(F).entries());if(!r||!o.to||!isMgr()||!rfiClear(r))return;const url=rfiMail(r,o.to,(o.note||'').trim());
-   save('rfi',{...r,aconex:{st:'sent',to:o.to,by:myPid()||'',on:TODAY,ts:Date.now(),note:(o.note||'').trim().slice(0,300)},upd:Date.now()});audit('RFI sent for Aconex',r.no,'',pName(o.to));note('rax'+r.id+Date.now(),'rfi',`${r.no} — ${r.subj}: ${pName(o.to)}, please upload it to Aconex`,r.no);location.href=url;setTimeout(()=>rfiDetail(r.id),400);return}
-  if(F.id==='rfiupf'){const r=COL.rfi.find(x=>x.id===F.dataset.id),o=Object.fromEntries(new FormData(F).entries());if(!r)return;save('rfi',{...r,aconex:{...(r.aconex||{}),st:'uploaded',ref:(o.ref||'').trim().slice(0,80),upBy:myPid()||'',upOn:TODAY},upd:Date.now()});audit('RFI uploaded to Aconex',r.no,'',(o.ref||'').trim());note('rup'+r.id,'rfi',`${r.no} uploaded to Aconex${o.ref?' · '+o.ref.trim():''} by ${pName(myPid())}`,r.no);setTimeout(()=>rfiDetail(r.id),400);return}
+   save('rfi',{...r,aconex:{st:'sent',to:o.to,by:myPid()||'',on:TODAY,ts:Date.now(),note:(o.note||'').trim().slice(0,300)},upd:Date.now()});audit('RFI sent for Aconex',r.no,'',pName(o.to));note('rax'+r.id+Date.now(),'rfi',`${r.no} — ${r.subj}: ${pName(o.to)}, please upload it to Aconex`,r.no,['mgr',o.to]);location.href=url;setTimeout(()=>rfiDetail(r.id),400);return}
+  if(F.id==='rfiupf'){const r=COL.rfi.find(x=>x.id===F.dataset.id),o=Object.fromEntries(new FormData(F).entries());if(!r)return;save('rfi',{...r,aconex:{...(r.aconex||{}),st:'uploaded',ref:(o.ref||'').trim().slice(0,80),upBy:myPid()||'',upOn:TODAY},upd:Date.now()});audit('RFI uploaded to Aconex',r.no,'',(o.ref||'').trim());note('rup'+r.id,'rfi',`${r.no} uploaded to Aconex${o.ref?' · '+o.ref.trim():''} by ${pName(myPid())}`,r.no,['mgr',r.by]);setTimeout(()=>rfiDetail(r.id),400);return}
  if(F.id==='irf'){saveIr(F);return}
  if(F.id==='rfirf'){respondRfi(F.dataset.id,(e.submitter&&e.submitter.value)||'none',new FormData(F).get('c')||'');return}
- if(F.id==='rfiaf'){const r=COL.rfi.find(x=>x.id===F.dataset.id),o=Object.fromEntries(new FormData(F).entries());if(r){save('rfi',{...r,st:o.st,reply:(o.reply||'').trim(),replied:o.replied||'',upd:Date.now()});audit('RFI updated',r.no,r.st,o.st);if(o.st!==r.st)note('rfs'+r.id+o.st,'rfi',`${r.no} is now ${o.st}`,r.no)}closeDlg();return}
+ if(F.id==='rfiaf'){const r=COL.rfi.find(x=>x.id===F.dataset.id),o=Object.fromEntries(new FormData(F).entries());if(r){save('rfi',{...r,st:o.st,reply:(o.reply||'').trim(),replied:o.replied||'',upd:Date.now()});audit('RFI updated',r.no,r.st,o.st);if(o.st!==r.st)note('rfs'+r.id+o.st,'rfi',`${r.no} is now ${o.st}`,r.no,['mgr',r.by,...(r.cc||[])])}closeDlg();return}
  if(e.target.id==='editf'){saveEdit();return}if(e.target.id==='tgf'){const key=e.target.dataset.key,d=new FormData(e.target).get('d'),old=COL.targets.find(t=>t.id===sid(key));save('targets',{id:sid(key),item:key,date:d,by:myPid()||'',ts:Date.now()});audit('Target set',key,old&&fd(old.date),fd(d));try{$('#dlg').close()}catch(x){}}});
 
 // ---------- boot

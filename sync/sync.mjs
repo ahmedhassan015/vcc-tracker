@@ -54,10 +54,10 @@ const db = admin.firestore();
 const PACKED = { e1: 12, e2: 4 };
 const chunkOf = (kind, id) => 'p' + (((s) => { let h = 5381; for (let i = 0; i < s.length; i++)h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h })(id) % PACKED[kind]);
 
-async function note(id, text, kind = 'sync') {
+async function note(id, text, kind = 'sync', to = ['mgr']) {
   const ref = db.collection('notes').doc(id);
   if ((await ref.get()).exists) return; // one notification per problem per day
-  await ref.set({ id, kind, text: String(text).slice(0, 400), item: '', ts: Date.now() });
+  await ref.set({ id, kind, text: String(text).slice(0, 400), item: '', ts: Date.now(), to });
 }
 async function audit(action, item, nw) {
   const id = 'au' + crypto.randomBytes(6).toString('hex');
@@ -208,7 +208,7 @@ async function syncKind(kind, url, state) {
     await audit(kind.toUpperCase() + ' synced from OneDrive', 'auto-sync', `${add} new · ${chgN} changed · ${del} removed`);
     await note('as-' + kind + '-' + NOW, `${kind.toUpperCase()} updated from OneDrive: ${add} new, ${chgN} changed${del ? ', ' + del + ' removed' : ''}.`);
   }
-  if (behind.length) await note(`as-behind-${kind}-${DAY}`, `${behind.length} approved app change(s) in ${kind.toUpperCase()} are not in the Excel log yet — Document Control, please update Excel.`, 'chg');
+  if (behind.length) await note(`as-behind-${kind}-${DAY}`, `${behind.length} approved app change(s) in ${kind.toUpperCase()} are not in the Excel log yet — Document Control, please update Excel.`, 'chg', ['log', 'mgr']);
   Object.assign(res, { ok: !res.msg, rows: rows.length, add, chg: chgN, del, behind: behind.length, hash });
   return res;
 }
