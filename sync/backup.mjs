@@ -73,7 +73,8 @@ const day = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
 fs.writeFileSync(path.join(OUT, 'README.txt'),
   `VCC Tracker backup — Civil Defense Building 811024 — ${day}\n\n` +
   `data/      every record of the app (${docs} records in ${names.length} collections). Private chats are not included.\n` +
-  `files/     E1 and E2 Excel logs as last synced from OneDrive, and the RFI attachments.\n\n` +
+  `files/     E1 and E2 Excel logs as last synced from OneDrive, and the RFI attachments.\n` +
+  `site/      the app itself (web pages, sync and backup scripts, security rules) to put it back online anywhere.\n\n` +
   `To restore into Firebase: run sync/restore.mjs with this folder (see the repository).\n`);
 fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify({ day, ts: Date.now(), collections: Object.fromEntries(names.map(n => [n, D[n].length])), excel: xl, attachments: att }));
 console.log(`backup ready: ${names.length} collections, ${docs} records, ${xl} Excel logs, ${att} attachments`);

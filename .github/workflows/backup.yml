@@ -23,6 +23,10 @@ jobs:
       - name: Collect the data
         env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", TZ: Africa/Cairo }
         run: node sync/backup.mjs /tmp/vcc-backup
+      - name: Add the app itself (site files and scripts, without keys)
+        run: |
+          mkdir -p /tmp/vcc-backup/site
+          rsync -a --exclude .git --exclude node_modules --exclude 'sync/node_modules' ./ /tmp/vcc-backup/site/
       - name: Encrypt
         id: pack
         env: { BACKUP_PASS: "${{ secrets.BACKUP_PASS }}" }
