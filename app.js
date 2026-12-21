@@ -676,7 +676,7 @@ function parseSum(wb,kind,file){const S=v=>v==null?'':String(v).trim(),N=v=>+v||
  return {asOf:TODAY,rows:rw,ll,sl,llD,slD,po,file:String(file||'').slice(0,80)}}
 const OFFD=k=>COL.settings.find(s=>s.id==='sum_'+k);
 // the official figures are used while nobody has edited that log in the app since it was uploaded (and never for a filtered view)
-const offOk=k=>{const s=OFFD(k);if(!s||!(s.ts>=(TSMAX[k]||0)))return false;if(scopedMe())return false;return k==='e1'?!!s.b:!!s.rows};
+const offOk=k=>false; // the dashboard always counts the log rows; the workbook SUMMARY sheet is only shown for comparison
 let TSMAX={e1:0,e2:0};
 const iSt=x=>x.is||(isApp(x.st)?'AB':(x.st==='C'||x.st==='D')?'CD':x.st==='UR'?'UR':'NS');
 // unique items as the E2 SUMMARY counts them: one row per item, with a long or short lead time
@@ -684,7 +684,7 @@ const items=()=>E2.some(x=>x.u!==undefined)?E2.filter(x=>x.u===1&&x.il!==''):E2;
 const iLead=x=>x.il!==undefined?x.il:(x.lead||'');
 
 function e1Rows(){if(offOk('e1'))return DISC.map(g=>{const r=OFFD('e1').b[g]||[0,0,0,0,0,0,0];return {g,tot:r[0],sub:r[2],ab:r[3]+r[4],ur:r[6],C:r[5],D:0,rem:r[0]-r[2]}});
- return VD().map(g=>{const a=E1.filter(x=>x.g===g),c=count(a,e1s);const ab=(c.A||0)+(c.B||0),ur=(c.UR||0)+(c.S||0),C=c.C||0,D=c.D||0,sub=ab+ur+C+D;return {g,tot:a.length,sub,ab,ur,C,D,rem:a.length-sub}}).filter(r=>r.tot)}
+ return VD().map(g=>{const a=E1.filter(x=>x.g===g),c=count(a,e1s);const ab=(c.A||0)+(c.B||0),ur=(c.UR||0)+(c.S||0),C=c.C||0,sub=a.length-(c.NS||0),D=sub-ab-ur-C;return {g,tot:a.length,sub,ab,ur,C,D,rem:a.length-sub}}).filter(r=>r.tot)}
 function e2Rows(){if(offOk('e2')){const R=OFFD('e2').rows;return DISC.concat(['Elevators','Staircase']).map(g=>{const r=R[g];return r&&r[0]?{g,tot:r[0],sub:r[4],ab:r[6],ur:r[5],C:r[7],D:0,rem:r[8]}:null}).filter(Boolean)}
  const IT=items(),grp=x=>x.w==='Staircase'?'Staircase':(x.idg||x.g);
  return DISC.concat(['Elevators','Staircase','Utilities']).filter(g=>g==='Staircase'||g==='Elevators'||g==='Utilities'||inScope(g)).map(g=>{const a=IT.filter(x=>grp(x)===g&&(g!=='Staircase'||inScope(x.idg||x.g))),c=count(a,iSt);const sub=a.length-(c.NS||0);return {g,tot:a.length,sub,ab:c.AB||0,ur:c.UR||0,C:c.CD||0,D:0,rem:c.NS||0}}).filter(r=>r.tot)}
@@ -692,8 +692,9 @@ function e2Rows(){if(offOk('e2')){const R=OFFD('e2').rows;return DISC.concat(['E
 const dcode=x=>{const m=String(x.no||'').match(/-SPD-([A-Z]+)-/);return m?m[1]:''};
 const DCM={ST:'Civil',AR:'Architectural',ME:'Mechanical',MECH:'Mechanical',EL:'Electrical',IT:'ICT',ICT:'ICT'};
 const EXM={UT:'UTILITIES',GE:'UTILITIES',ST:'CIVIL',CI:'CIVIL',EL:'ELECTRICAL',LS:'LANDSCAPE',LA:'LANDSCAPE',ME:'MEP',MP:'MEP'};
-function e1Sum(){const line=a=>{const c=count(a,e1s);const sub=a.length-(c.NS||0);return [a.length,a.filter(x=>x.ps&&x.ps<=TODAY).length,sub,c.A||0,c.B||0,c.C||0,(c.UR||0)+(c.S||0)]};
- const tot=o=>{const v=[0,0,0,0,0,0,0];Object.values(o).forEach(r=>r.forEach((n,i)=>v[i]+=n));o.Total=v;return o};
+const E1STD=['A','B','C','UR','S','NS'];
+function e1Sum(){const line=a=>{const c=count(a,e1s);const sub=a.length-(c.NS||0),ab=(c.A||0)+(c.B||0)+(c.C||0)+(c.UR||0)+(c.S||0);return [a.length,a.filter(x=>x.ps&&x.ps<=TODAY).length,sub,c.A||0,c.B||0,c.C||0,(c.UR||0)+(c.S||0),sub-ab]};
+ const tot=o=>{const v=[0,0,0,0,0,0,0,0];Object.values(o).forEach(r=>r.forEach((n,i)=>v[i]+=n));o.Total=v;return o};
  const b={},st={},ex={};DISC.forEach(g=>b[g]=line(E1.filter(x=>x.g===g)));
  const S=E1.filter(x=>x.g==='Staircase');DISC.forEach(g=>st[g]=line(S.filter(x=>(DCM[dcode(x)]||'Civil')===g)));
  const X=E1.filter(x=>x.g==='External');['UTILITIES','CIVIL','ELECTRICAL','LANDSCAPE','MEP'].forEach(g=>ex[g]=line(X.filter(x=>(EXM[dcode(x)]||'UTILITIES')===g)));
@@ -706,10 +707,17 @@ function e2Sum(){const IT=items(),grp=x=>x.w==='Staircase'?'Staircase T11':(x.id
 function offCard(){const s1=e1Sum(),s2=e2Sum(),th=a=>'<tr>'+a.map(x=>`<th>${x}</th>`).join('')+'</tr>';
  const td=(a,c)=>`<tr class="${c||''}">`+a.map((x,i)=>`<td class="${i?'n':''}">${typeof x==='number'?nf(x):esc(x)}</td>`).join('')+'</tr>';
  const lab=k=>k==='Civil'?'Structural':k==='Total'?'Total':gName(k);
- const sec=(title,o,first)=>`<p class="cnt" style="font-weight:600;color:var(--ink);margin-top:12px">${title}</p><div class="scroll"><table class="t mg" style="min-width:640px"><thead>${th([first||'Discipline','Overall','Planned','Actual','A','B','C','UR','%'])}</thead><tbody>${Object.keys(o).map(k=>td([first?k==='Total'?'Total':k:lab(k),...o[k],pct(o[k][2],o[k][0])],k==='Total'?'tot':'')).join('')}</tbody></table></div>`;
+ const sec=(title,o,first)=>{const oth=Object.values(o).some(r=>(r[7]||0)>0);return `<p class="cnt" style="font-weight:600;color:var(--ink);margin-top:12px">${title}</p><div class="scroll"><table class="t mg" style="min-width:640px"><thead>${th([first||'Discipline','Overall','Planned','Actual','A','B','C','UR'].concat(oth?['D / other']:[]).concat(['%']))}</thead><tbody>${Object.keys(o).map(k=>td([first?k==='Total'?'Total':k:lab(k),...o[k].slice(0,7),...(oth?[o[k][7]||0]:[]),pct(o[k][2],o[k][0])],k==='Total'?'tot':'')).join('')}</tbody></table></div>`};
  const R=s2.rows,O1=OFFD('e1'),O2=OFFD('e2'),sc=scopedMe();
+ const recon=(()=>{if(sc||!O1||!O1.b)return '';const out=[],cols=[[3,'A',['A']],[4,'B',['B']],[5,'C',['C']],[6,'UR',['UR','S']]];
+  DISC.forEach(g=>{const L=s1.b[g],O=O1.b[g];if(!L||!O)return;if(L.slice(0,7).every((v,i)=>i===1||v===(O[i]||0)))return;const a=E1.filter(x=>x.g===g),lines=[];
+   cols.forEach(([i,lb,codes])=>{const d=L[i]-(O[i]||0);if(!d)return;const its=a.filter(x=>codes.includes(e1s(x)));lines.push(`<b>${lb}</b>: log ${L[i]}, Excel SUMMARY ${O[i]||0} (${d>0?'+':''}${d}). ${lb} drawings in the log: ${its.slice(0,12).map(x=>`<a href="#" data-e1="${x._i}">${esc(x.no)}</a>`).join(', ')}${its.length>12?' …':''}`)});
+   const oth=a.filter(x=>e1s(x)!=='NS'&&!E1STD.includes(e1s(x)));if(oth.length)lines.push(`<b>Other code</b> (counted as submitted, not A/B/C/UR): ${oth.slice(0,12).map(x=>`<a href="#" data-e1="${x._i}">${esc(x.no)}</a> = “${esc(e1s(x))}”`).join(', ')}`);
+   const ch=chgBehind().filter(c=>c.kind==='e1'&&a.some(x=>(x.no||x.t)===c.item));if(ch.length)lines.push(`<b>Approved in the app, not in Excel yet</b>: ${ch.map(c=>esc(c.item)).join(', ')}`);
+   out.push(`<li><b>${esc(lab(g))}</b> — Actual: log ${L[2]}, Excel SUMMARY ${O[2]||0}.<ul style="margin:4px 0 8px">${lines.map(l=>`<li>${l}</li>`).join('')||'<li>Same codes; the difference is in the totals.</li>'}</ul></li>`)});
+  return out.length?`<div class="msg" style="margin-top:12px;text-align:start"><b>The log rows and the workbook's own SUMMARY sheet${O1.asOf?' ('+fd(O1.asOf)+')':''} do not match.</b> The tables above count the log rows. The drawings that make the difference:<ul style="margin:6px 0 0">${out.join('')}</ul><span class="cnt">If Excel's SUMMARY sheet is right, one of these rows has a wrong code or discipline in the log; if the log is right, the SUMMARY sheet's formulas miss these rows.</span></div>`:''})();
  return `<section class="sec"><h2>Log summary</h2><p class="lead">The summary sheets of the E1 and E2 workbooks, counted live from the logs. Planned = planned date on or before today.${sc?' Showing your disciplines only.':''}</p>
- <div class="card"><h3>E1 — Shop Drawings Status <span class="pill n">${fd(ROWD.e1)}</span></h3>${sec('Civil Defense Building',s1.b)}${sec('Staircase T11',s1.st)}${sec('External works',s1.ex,'Discipline ')}</div>
+ <div class="card"><h3>E1 — Shop Drawings Status <span class="pill n">${fd(ROWD.e1)}</span></h3>${sec('Civil Defense Building',s1.b)}${recon}${sec('Staircase T11',s1.st)}${sec('External works',s1.ex,'Discipline ')}</div>
  <div class="card" style="margin-top:14px"><h3>E2 SUMMARY <span class="pill n">${fd(ROWD.e2)}</span></h3><div class="scroll"><table class="t mg" style="min-width:760px"><thead>${th(['Discipline','Total','Long lead','Short lead','Planned','Submitted','UR','A/B','C/D','Not submitted','%'])}</thead><tbody>${Object.keys(R).map(k=>td([k,...R[k],pct(R[k][4],R[k][0])],k==='Total'?'tot':'')).join('')}</tbody></table></div>
  <div class="kp" style="margin-top:12px"><div><b class="n">${nf(s2.ll[0])} / ${nf(s2.ll[1])}</b><span>Long lead submitted</span></div><div><b class="n">${nf(s2.sl[0])} / ${nf(s2.sl[1])}</b><span>Short lead submitted</span></div><div class="hot"><b class="n">${nf(s2.po[0])} / ${nf(s2.po[1])}</b><span>PO issued</span></div></div></div>
  ${(O1&&O1.b||O2&&O2.rows)&&!sc?`<details style="margin-top:12px"><summary class="cnt" style="cursor:pointer;font-weight:600">Compare with the summary sheets as uploaded${O1?' (E1 '+fd(O1.asOf)+')':''}${O2?' (E2 '+fd(O2.asOf)+')':''}</summary>${O1&&O1.b?`<div class="card" style="margin-top:10px">${sec('Workbook — Civil Defense Building',O1.b)}${O1.st?sec('Workbook — Staircase T11',O1.st):''}${O1.ex?sec('Workbook — External works',O1.ex,'Discipline '):''}</div>`:''}${O2&&O2.rows?`<div class="card" style="margin-top:10px"><p class="cnt" style="font-weight:600;color:var(--ink)">Workbook — E2 SUMMARY</p><div class="scroll"><table class="t mg" style="min-width:760px"><thead>${th(['Discipline','Total','Long lead','Short lead','Planned','Submitted','UR','A/B','C/D','Not submitted','%'])}</thead><tbody>${Object.keys(O2.rows).map(k=>td([k,...O2.rows[k],pct(O2.rows[k][4],O2.rows[k][0])],/^(TOTAL|Building|Staircase)$/.test(k)?'tot':'')).join('')}</tbody></table></div></div>`:''}</details>`:''}
