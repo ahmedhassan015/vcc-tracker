@@ -64,40 +64,60 @@ async function audit(action, item, nw) {
   await db.collection('audit').doc(id).set({ id, who: '', src: 'auto-sync', action, item, old: '', nw: String(nw).slice(0, 200), ts: Date.now() });
 }
 
-// ---------- OneDrive download: tries every way a personal "Anyone with the link" share can be fetched.
-// Logs only the method, host and status — never the link itself (the repository is public).
+// ---------- OneDrive download: follows the share link like a browser (redirects + cookies), then tries the
+// direct-download forms of personal OneDrive. Details go to the app (private), never to the public log.
 const isZip = b => b && b[0] === 0x50 && b[1] === 0x4b;
 const shareId = u => 'u!' + Buffer.from(u).toString('base64').replace(/=+$/, '').replace(/\//g, '_').replace(/\+/g, '-');
-async function get(u, opt = {}) { const r = await fetch(u, { redirect: 'follow', ...opt, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', ...(opt.headers || {}) } }); return r }
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+function jar() { const c = {}; return {
+  head(u) { const h = new URL(u).hostname; return Object.entries(c).filter(([d]) => h === d || h.endsWith('.' + d)).flatMap(([, v]) => Object.entries(v).map(([k, x]) => k + '=' + x)).join('; ') },
+  take(u, r) { const h = new URL(u).hostname; const list = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : []; for (const s of list) { const [kv, ...attrs] = s.split(';'); const i = kv.indexOf('='); if (i < 1) continue; const dm = attrs.map(a => a.trim()).find(a => /^domain=/i.test(a)); const d = dm ? dm.split('=')[1].replace(/^\./, '').toLowerCase() : h; (c[d] = c[d] || {})[kv.slice(0, i).trim()] = kv.slice(i + 1).trim() } } } }
+async function browse(u, J, hops, accept) { // follows redirects by hand so cookies are kept, like a browser
+  let cur = u, r;
+  for (let n = 0; n < 15; n++) {
+    r = await fetch(cur, { redirect: 'manual', headers: { 'User-Agent': UA, Accept: accept || 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'en-US,en;q=0.9', Cookie: J.head(cur) } });
+    J.take(cur, r); hops.push(new URL(cur).hostname + ' ' + r.status);
+    const loc = r.headers.get('location');
+    if (r.status >= 300 && r.status < 400 && loc) { cur = new URL(loc, cur).href; continue }
+    break;
+  }
+  return { r, url: cur };
+}
 async function download(url, kind) {
-  const notes = [], say = (m, r, extra = '') => notes.push(`${m}: ${r ? r.status + ' ' + (r.headers.get('content-type') || '').split(';')[0] + ' @' + new URL(r.url).host : 'error'}${extra}`);
-  const tryBin = async (m, u, opt) => { try { const r = await get(u, opt); if (r.ok) { const b = Buffer.from(await r.arrayBuffer()); if (isZip(b)) { log(kind, 'downloaded'); return b } say(m, r, ' (not a file)') } else say(m, r) } catch (e) { notes.push(m + ': ' + (e.cause?.code || e.name)) } return null };
-  const tryJson = async (m, u) => { try { const r = await get(u, { headers: { Accept: 'application/json' } }); if (!r.ok) { say(m, r); return null } const j = await r.json(); return j['@content.downloadUrl'] || j['@microsoft.graph.downloadUrl'] || null } catch (e) { notes.push(m + ': ' + (e.cause?.code || e.name)); return null } };
-  let b;
-  // 1) the OneDrive shares API, straight to the content
-  if ((b = await tryBin('shares-content', 'https://api.onedrive.com/v1.0/shares/' + shareId(url) + '/root/content'))) return b;
-  // 2) the shares API asking for a download address
-  for (const base of ['https://api.onedrive.com/v1.0/shares/', 'https://graph.microsoft.com/v1.0/shares/']) {
-    const d = await tryJson('shares-item ' + new URL(base).host, base + shareId(url) + '/driveItem');
-    if (d && (b = await tryBin('downloadUrl', d))) return b;
+  const notes = [], J = jar();
+  const bin = async (m, u, accept) => { const hops = []; try { const { r, url: f } = await browse(u, J, hops, accept); if (r.ok) { const b = Buffer.from(await r.arrayBuffer()); if (isZip(b)) { log(kind, 'downloaded'); return { b, f } } notes.push(`${m}: ${r.status} ${(r.headers.get('content-type') || '').split(';')[0]} · ${hops.join(' → ')}`); return { f, html: b.toString('utf8') } } notes.push(`${m}: ${r.status} · ${hops.join(' → ')}`); return { f } } catch (e) { notes.push(m + ': ' + (e.cause?.code || e.name)); return {} } };
+  const json = async (m, u) => { const hops = []; try { const { r } = await browse(u, J, hops, 'application/json'); if (!r.ok) { notes.push(`${m}: ${r.status}`); return null } const j = await r.json(); return j['@content.downloadUrl'] || j['@microsoft.graph.downloadUrl'] || null } catch (e) { notes.push(m + ': ' + (e.cause?.code || e.name)); return null } };
+  let o;
+  const U = (() => { try { return new URL(url) } catch (e) { return null } })();
+  // 1) open the share link like a browser (this sets the guest cookies)
+  o = await bin('open link', url); if (o.b) return o.b;
+  const fin = o.f || url, F = (() => { try { return new URL(fin) } catch (e) { return null } })();
+  const pages = [U, F].filter(Boolean);
+  // 2) "personal" links that live on the newer OneDrive (…/:x:/g/personal/<id>/<token>)
+  for (const P of pages) {
+    const m = P.pathname.match(/\/:[a-z]:\/[a-z]\/personal\/([^/]+)\/([^/?#]+)/i);
+    if (!m) continue;
+    const [, who, tok] = m;
+    for (const [lab, u] of [['personalcontent download.aspx', `https://my.microsoftpersonalcontent.com/personal/${who}/_layouts/15/download.aspx?share=${tok}`],
+      ['personalcontent ?download=1', `https://my.microsoftpersonalcontent.com/personal/${who}/${P.pathname.split('/personal/')[0].replace(/^\//, '')}/personal/${who}/${tok}?download=1`.replace(/\/\/+/g, '/').replace('https:/', 'https://')],
+      ['same link ?download=1', P.origin + P.pathname + '?download=1']]) { o = await bin(lab, u, '*/*'); if (o.b) return o.b }
   }
-  // 3) open the link, then build a direct download from what the page points to
-  let fin = url;
-  try { const r = await get(url); fin = r.url; say('open link', r) } catch (e) { notes.push('open link: ' + (e.cause?.code || e.name)) }
-  const q = (() => { try { return new URL(fin).searchParams } catch (e) { return new URLSearchParams() } })(), q0 = (() => { try { return new URL(url).searchParams } catch (e) { return new URLSearchParams() } })();
-  const cid = q.get('cid') || q0.get('cid'), resid = q.get('resid') || q.get('id') || q0.get('resid'), authkey = q.get('authkey') || q0.get('authkey'), redeem = q.get('redeem');
-  if (redeem && (b = await tryBin('redeem-content', 'https://api.onedrive.com/v1.0/shares/u!' + redeem + '/root/content'))) return b;
-  if (redeem) { const d = await tryJson('redeem-item', 'https://api.onedrive.com/v1.0/shares/u!' + redeem + '/driveItem'); if (d && (b = await tryBin('redeem-downloadUrl', d))) return b }
-  if (resid) {
-    const ak = authkey ? '&authkey=' + encodeURIComponent(authkey) : '';
-    if ((b = await tryBin('live-download', 'https://onedrive.live.com/download?resid=' + encodeURIComponent(resid) + (cid ? '&cid=' + cid : '') + ak))) return b;
-    if (cid && (b = await tryBin('drive-item', `https://api.onedrive.com/v1.0/drives/${cid}/items/${encodeURIComponent(resid)}/content` + (authkey ? '?authkey=' + encodeURIComponent(authkey) : '')))) return b;
+  // 3) the OneDrive shares API, with the link and with the "redeem" value the link carries
+  const redeem = (U && U.searchParams.get('redeem')) || (F && F.searchParams.get('redeem'));
+  for (const sid of [shareId(url), redeem ? 'u!' + redeem : null].filter(Boolean)) {
+    o = await bin('shares-content', 'https://api.onedrive.com/v1.0/shares/' + sid + '/root/content', '*/*'); if (o.b) return o.b;
+    const d = await json('shares-item', 'https://api.onedrive.com/v1.0/shares/' + sid + '/driveItem'); if (d) { o = await bin('downloadUrl', d, '*/*'); if (o.b) return o.b }
   }
-  // 4) the link itself with download=1, and the embed-to-download trick
-  for (const u of [url, fin]) if ((b = await tryBin('download=1', u + (u.includes('?') ? '&' : '?') + 'download=1'))) return b;
-  if (/\/(embed|redir|view|edit)(\.aspx)?\?/.test(fin) && (b = await tryBin('embed→download', fin.replace(/\/(embed|redir|view|edit)(\.aspx)?\?/, '/download?')))) return b;
-  const linkType = /1drv\.ms/.test(url) ? 'short 1drv.ms link' : /onedrive\.live\.com/.test(url) ? 'onedrive.live.com link' : /sharepoint\.com/.test(url) ? 'SharePoint link' : 'other link';
-  const e = new Error('Could not download (the link returned a web page, not the Excel file)'); e.detail = [linkType, ...notes].slice(0, 14); throw e;
+  // 4) classic links with resid / authkey
+  for (const P of pages) {
+    const cid = P.searchParams.get('cid'), resid = P.searchParams.get('resid') || P.searchParams.get('id'), ak = P.searchParams.get('authkey');
+    if (!resid) continue;
+    o = await bin('live-download', 'https://onedrive.live.com/download?resid=' + encodeURIComponent(resid) + (cid ? '&cid=' + cid : '') + (ak ? '&authkey=' + encodeURIComponent(ak) : ''), '*/*'); if (o.b) return o.b;
+  }
+  // 5) a download address written inside the page the link opened
+  if (o && o.html) { const m = o.html.match(/https:\\?\/\\?\/[^"'\s]+?download\.aspx[^"'\s]*/i) || o.html.match(/"(?:downloadUrl|FileGetUrl)"\s*:\s*"([^"]+)"/i); if (m) { const u = (m[1] || m[0]).replace(/\\u0026/g, '&').replace(/\\\//g, '/'); o = await bin('page download address', u, '*/*'); if (o.b) return o.b } }
+  const linkType = /1drv\.ms/.test(url) ? 'short 1drv.ms link' : /\/:[a-z]:\/[a-z]\/personal\//i.test(url) ? 'new personal OneDrive link' : /onedrive\.live\.com/.test(url) ? 'onedrive.live.com link' : /sharepoint\.com/.test(url) ? 'SharePoint link' : 'other link';
+  const e = new Error('Could not download (the link returned a web page, not the Excel file)'); e.detail = [linkType, ...notes].slice(0, 16); throw e;
 }
 
 // ---------- the workbook's own summary must add up (same checks as the guide)
