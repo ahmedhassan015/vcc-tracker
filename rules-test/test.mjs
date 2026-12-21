@@ -30,6 +30,12 @@ await env.withSecurityRulesDisabled(async c => {
   await S('audit/x1', { id: 'x1', who: 'm2', action: 'a' });
   await S('dm/uamr', { memRead: 1, mgrRead: 1 }); await S('dm/uamr/m/1', { id: '1', from: 'uowner', kind: 'order', st: 'open', text: 'do it' });
   await S('dm/usad/m/1', { id: '1', from: 'usad', kind: 'msg', text: 'hi' });
+  await S('chats/c_amr@x.com__sad@x.com', { id: 'c_amr@x.com__sad@x.com', e: ['amr@x.com', 'sad@x.com'], ts: 1, r: {} });
+  await S('chats/c_amr@x.com__sad@x.com/m/1', { id: '1', from: 'sad@x.com', kind: 'msg', text: 'private', ts: 1 });
+  await S('chats/c_amr@x.com__sad@x.com/m/2', { id: '2', from: 'sad@x.com', kind: 'order', st: 'open', text: 'fake order', ts: 2 });
+  await S('chats/c_' + OWNER + '__sad@x.com', { id: 'c_' + OWNER + '__sad@x.com', e: [OWNER, 'sad@x.com'].sort(), ts: 1, r: {} });
+  await S('chats/c_m2@x.com__sad@x.com', { id: 'c_m2@x.com__sad@x.com', e: ['m2@x.com', 'sad@x.com'], ts: 1, r: {} });
+  await S('chats/c_m2@x.com__sad@x.com/m/1', { id: '1', from: 'm2@x.com', kind: 'order', st: 'open', text: 'do it', ts: 1 });
   await S('mtgs/mt1', { id: 'mt1', title: 'Coord', st: 'scheduled', att: ['amr'] });
 });
 const as = (uid, email) => env.authenticatedContext(uid, { email }).firestore();
@@ -97,11 +103,7 @@ await t('eng: add history as someone else', W(amr, 'audit/x3', { id: 'x3', who: 
 await t('eng: edit history', W(amr, 'audit/x1', { id: 'x1', who: 'm2', action: 'changed' }), false);
 await t('eng: his chat', Q(amr, 'dm/uamr/m'), true);
 await t('eng: someone else\'s chat', Q(amr, 'dm/usad/m'), false);
-await t('eng: send a message', W(amr, 'dm/uamr/m/2', { id: '2', from: 'uamr', kind: 'msg', text: 'hello' }), true);
-await t('eng: fake a message from the manager', W(amr, 'dm/uamr/m/3', { id: '3', from: 'uowner', kind: 'msg', text: 'approved' }), false);
-await t('eng: mark an order done', W(amr, 'dm/uamr/m/1', { id: '1', from: 'uowner', kind: 'order', st: 'done', doneAt: 5, text: 'do it' }), true);
-await t('eng: rewrite an order', W(amr, 'dm/uamr/m/1', { id: '1', from: 'uowner', kind: 'order', st: 'done', doneAt: 5, text: 'nothing' }), false);
-await t('eng: mark chat read', W(amr, 'dm/uamr', { memRead: 9, mgrRead: 1 }), true);
+await t('eng: old thread is read-only now', W(amr, 'dm/uamr/m/2', { id: '2', from: 'uamr', kind: 'msg', text: 'hello' }), false);
 await t('eng: meeting schedule', Q(amr, 'mtgs'), true);
 await t('eng: ask for a meeting', W(amr, 'mtgs/mt2', { id: 'mt2', title: 'Clash', st: 'requested', reqBy: 'amr', by: 'amr', att: ['amr'] }), true);
 await t('eng: schedule a meeting himself', W(amr, 'mtgs/mt3', { id: 'mt3', title: 'X', st: 'scheduled', reqBy: 'amr', by: 'amr', att: ['amr'] }), false);
@@ -138,6 +140,35 @@ await t('manager: new post', W(m2, 'posts/p9', { id: 'p9', by: 'm2', text: 'hi',
 await t('owner: all daily updates', Q(own, 'updates'), true);
 await t('owner: every chat', Q(own, 'dm/usad/m'), true);
 await t('owner: all permission records', Q(own, 'members'), true);
+
+// ---- Messenger-style private chats
+const CAS = 'chats/c_amr@x.com__sad@x.com';
+await t('chat: my threads', Q(amr, 'chats', 'e', 'array-contains', 'amr@x.com'), true, 1);
+await t('chat: all threads', Q(amr, 'chats'), false);
+await t('chat: read my conversation', Q(amr, CAS + '/m'), true, 2);
+await t('chat: manager cannot read others', Q(m2, CAS + '/m'), false);
+await t('chat: owner cannot read others', Q(own, CAS + '/m'), false);
+await t('chat: third person cannot read', Q(dc, CAS + '/m'), false);
+await t('chat: third person cannot see thread', G(dc, CAS), false);
+await t('chat: send', W(amr, CAS + '/m/3', { id: '3', from: 'amr@x.com', kind: 'msg', text: 'hi', ts: 3 }), true);
+await t('chat: send as the other person', W(amr, CAS + '/m/4', { id: '4', from: 'sad@x.com', kind: 'msg', text: 'fake', ts: 4 }), false);
+await t('chat: engineer sends an order', W(amr, CAS + '/m/5', { id: '5', from: 'amr@x.com', kind: 'order', st: 'open', text: 'x', ts: 5 }), false);
+await t('chat: edit a message', W(amr, CAS + '/m/3', { id: '3', from: 'amr@x.com', kind: 'msg', text: 'changed', ts: 3 }), false);
+await t('chat: delete a message', deleteDoc(doc(amr, CAS + '/m/1')), false);
+await t('chat: mark read', W(amr, CAS, { id: 'c_amr@x.com__sad@x.com', e: ['amr@x.com', 'sad@x.com'], ts: 1, r: { 'amr@x.com': 9 } }), true);
+await t('chat: add a third person', W(amr, CAS, { id: 'c_amr@x.com__sad@x.com', e: ['amr@x.com', 'dc@x.com'], ts: 1, r: {} }), false);
+await t('chat: start a thread with a teammate', W(amr, 'chats/c_amr@x.com__dc@x.com', { id: 'c_amr@x.com__dc@x.com', e: ['amr@x.com', 'dc@x.com'], ts: 1, r: {} }), true);
+await t('chat: start a thread with the owner', W(amr, 'chats/c_' + OWNER + '__amr@x.com', { e: [OWNER, 'amr@x.com'].sort(), ts: 1, r: {} }), true);
+await t('chat: start a thread for two others', W(amr, 'chats/c_dc@x.com__sad@x.com', { e: ['dc@x.com', 'sad@x.com'], ts: 1, r: {} }), false);
+await t('chat: thread with an outsider', W(amr, 'chats/c_amr@x.com__zz@evil.com', { e: ['amr@x.com', 'zz@evil.com'], ts: 1, r: {} }), false);
+await t('chat: thread under a wrong id', W(amr, 'chats/whatever', { e: ['amr@x.com', 'dc@x.com'], ts: 1, r: {} }), false);
+await t('chat: manager sends an order', W(m2, 'chats/c_m2@x.com__sad@x.com/m/2', { id: '2', from: 'm2@x.com', kind: 'order', st: 'open', text: 'x', ts: 2 }), true);
+await t('chat: receiver marks order done', W(sad, 'chats/c_m2@x.com__sad@x.com/m/1', { id: '1', from: 'm2@x.com', kind: 'order', st: 'done', doneAt: 5, text: 'do it', ts: 1 }), true);
+await t('chat: receiver rewrites order', W(sad, 'chats/c_m2@x.com__sad@x.com/m/1', { id: '1', from: 'm2@x.com', kind: 'order', st: 'done', doneAt: 5, text: 'nothing', ts: 1 }), false);
+await t('chat: owner copies an old message', W(own, 'chats/c_' + OWNER + '__sad@x.com/m/o1', { id: 'o1', from: 'sad@x.com', kind: 'msg', text: 'old', ts: 1700000000000, mig: true }), true);
+await t('chat: engineer fakes an old message', W(amr, CAS + '/m/o2', { id: 'o2', from: 'sad@x.com', kind: 'msg', text: 'old', ts: 1700000000000, mig: true }), false);
+await t('chat: owner fakes a new message', W(own, 'chats/c_' + OWNER + '__sad@x.com/m/o3', { id: 'o3', from: 'sad@x.com', kind: 'msg', text: 'new', ts: 1900000000000, mig: true }), false);
+await t('chat: stranger', Q(stranger, 'chats', 'e', 'array-contains', 'nobody@x.com'), true, 0);
 
 // ---- not on the team
 await t('stranger: team list', Q(stranger, 'people'), false);

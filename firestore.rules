@@ -49,24 +49,44 @@ service cloud.firestore {
         || (isMember() && onlyChanges(['claim', 'claimTs']) && request.resource.data.claim == request.auth.uid);
     }
 
-    // ---------- private messages: only the owner and that one person
+    // ---------- old manager <-> person threads: read-only now (copied into the new chats)
     match /dm/{uid} {
       allow read: if isOwner() || (isMember() && request.auth.uid == uid);
-      allow create, update: if isOwner()
-        || (isMember() && request.auth.uid == uid
-            && (resource == null
-                ? request.resource.data.keys().hasOnly(['memRead'])
-                : onlyChanges(['memRead'])));
-      allow delete: if isOwner();
+      allow write: if false;
       match /m/{msg} {
         allow read: if isOwner() || (isMember() && request.auth.uid == uid);
-        allow create: if isOwner()
-          || (isMember() && request.auth.uid == uid && request.resource.data.from == request.auth.uid);
-        // the person updates the status of an order the manager sent them
-        allow update: if isOwner()
-          || (isMember() && request.auth.uid == uid && resource.data.get('kind', '') == 'order'
-              && onlyChanges(['st', 'doneAt', 'seenAt', 'ackAt', 'openAt', 'progressAt']));
-        allow delete: if isOwner();
+        allow write: if false;
+      }
+    }
+
+    // ---------- Messages: one private thread per two people — only those two can read it, the manager included
+    function teamEmail(e) { return e == 'ahmedhassan101193@gmail.com' || exists(/databases/$(database)/documents/members/$(e)); }
+    match /chats/{cid} {
+      function parts() { return get(/databases/$(database)/documents/chats/$(cid)).data.e; }
+      allow read: if signedIn() && em() in resource.data.e;
+      allow create: if page('chat') && em() in request.resource.data.e
+        && request.resource.data.e.size() == 2
+        && request.resource.data.e[0] < request.resource.data.e[1]
+        && cid == 'c_' + request.resource.data.e[0] + '__' + request.resource.data.e[1]
+        && teamEmail(request.resource.data.e[0]) && teamEmail(request.resource.data.e[1]);
+      allow update: if signedIn() && em() in resource.data.e
+        && request.resource.data.e == resource.data.e
+        && onlyChanges(['r', 'last', 'ts', 'mig'])
+        && (!('mig' in changes()) || isOwner());
+      allow delete: if false;
+      match /m/{id} {
+        allow read: if signedIn() && em() in parts();
+        allow create: if page('chat') && em() in parts() && (
+            (request.resource.data.from == em()
+              && (request.resource.data.kind in ['msg', 'status'] || (request.resource.data.kind == 'order' && isMgr()))
+              && request.resource.data.get('mig', false) == false)
+            // the owner copies his earlier conversations once (only messages from before the switch)
+            || (isOwner() && request.resource.data.get('mig', false) == true
+                && request.resource.data.from in parts() && request.resource.data.ts < 1797854400000));
+        // the person who received an order marks it acknowledged / done; nobody edits or deletes messages
+        allow update: if signedIn() && em() in parts() && resource.data.from != em()
+          && resource.data.kind == 'order' && onlyChanges(['st', 'ackAt', 'doneAt']);
+        allow delete: if false;
       }
     }
 
