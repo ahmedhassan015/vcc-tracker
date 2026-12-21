@@ -28,7 +28,7 @@ const legend=ks=>'<div class="leg">'+ks.map(k=>`<span><i style="background:var(-
 // ---------- state
 let E1=[],E2=[],ROWD={e1:'2026-12-07',e2:'2026-12-07'},SRC='Bundled copy of E1/E2 (07-12-2026 "With Actual")';
 let DB=null,dbState='loading',ME=null,MYEMAIL=null,IS_OWNER=false,READY=false;
-const COLS=['people','posts','just','notes','audit','settings','nummap','mails','targets','tasks','updates','actions','kpi','e1','e2','rfi','xer','boq','ir','tko','cert','acx'].concat(window.VCC_HOST?['members']:[]);
+const COLS=['people','posts','just','notes','audit','settings','nummap','mails','targets','tasks','updates','actions','kpi','e1','e2','rfi','xer','boq','ir','tko','cert','acx','chg'].concat(window.VCC_HOST?['members']:[]);
 const COL={acx:[]};COLS.forEach(c=>COL[c]=[]);const colLive={};
 const ui={e1:{q:'',g:'all',s:'all',n:40},e2:{q:'',g:'all',s:'all',n:40}};
 let jTab='missing',nFilter='all',ACXMSG='',IMPMSG='';
@@ -318,10 +318,11 @@ async function readLog(file){
   if(!kind||!rows.length){SYNCMSG='No E1 or E2 sheets found in this file.';render();return}
   const ks=kind==='e1'?keysE1(rows):rows.map(keyE2),cur=(kind==='e1'?E1:E2).map(logView),byK={};cur.forEach(x=>byK[x._k]=x);
   const add=[],chg=[],same=[],seen=new Set();
-  rows.forEach((x,i)=>{const k=ks[i];seen.add(k);const o=byK[k];x._k=k;x.ord=i;if(!o){add.push(x);return}if(kind==='e1'){x.grp=o.grp||x.grp;x.sec=o.sec||x.sec;x.sub=o.sub||x.sub}
+  rows.forEach((x,i)=>{const k=ks[i];seen.add(k);const o=byK[k];x._k=k;x.ord=i;if(chgBehind().some(c=>c.kind===kind&&c.type==='del'&&c.k===k))return;if(!o){add.push(x);return}if(kind==='e1'){x.grp=o.grp||x.grp;x.sec=o.sec||x.sec;x.sub=o.sub||x.sub}
+   chgBehind().filter(c=>c.kind===kind&&c.type==='edit'&&c.k===k).forEach(c=>(c.fields||[]).forEach(f=>{x[f]=o[f]}));
    const diffs=FIELDS[kind].filter(([f])=>fv(o,f)!==fv(x,f)).map(([f,l])=>[l,f==='rv'?rvTxt(o):fv(o,f),f==='rv'?rvTxt(x):fv(x,f)]);
    if(diffs.length)chg.push({x,o,diffs});else same.push(x)});
-  const gone=cur.filter(x=>!seen.has(x._k));
+  const gone=cur.filter(x=>!seen.has(x._k)&&!chgBehind().some(c=>c.kind===kind&&c.type==='new'&&c.k===x._k));
   const mig=same.filter(x=>{const o=byK[x._k];return kind==='e1'?o.fc===undefined:o.u===undefined});let sum=null;try{sum=parseSum(wb,kind,file.name)}catch(e){}
   SYNC={kind,file:file.name,rows,add,chg,same,gone,buf:BUF,mig,sum};SYNCMSG='';render();
  }catch(e){SYNCMSG='Could not read this file.';render()}
@@ -485,11 +486,16 @@ async function saveEdit(){
  const doc={...toDoc(x,kind,k),id,ord:old&&old.ord!=null?old.ord:(kind==='e1'?E1:E2).length,ts:Date.now(),by:myPid()||'',src:'app'};
  const diffs=old?FIELDS[kind].filter(([f])=>fv(old,f)!==fv(x,f)).map(([f,l])=>l+': '+(f==='rv'?rvTxt(old):fv(old,f)||'—')+' → '+(f==='rv'?rvTxt(x):fv(x,f)||'—')):['new item'];
  if(!diffs.length){closeDlg();return}
- await save(kind,doc);audit((isNew?'Added ':'Edited ')+kind.toUpperCase(),x.no||x.t,'',diffs.join(' · ').slice(0,200));
+ const fl=isNew?[]:FIELDS[kind].map(f=>f[0]).filter(f=>fv(old,f)!==fv(x,f));if(fl.includes('rv'))fl.push('fc');if(fl.includes('st'))fl.push('is');
+ const c={id:'c'+uid(),kind,k,docId:id,type:isNew?'new':'edit',fields:fl,doc,diffs:diffs.slice(0,12),item:x.no||x.t,by:myPid()||'',ts:Date.now(),st:isMgr()?'approved':'pending'};
+ if(!isMgr()){await save('chg',c);audit('Change sent for approval ('+kind.toUpperCase()+')',c.item,'',diffs.join(' · ').slice(0,200));note('chg'+c.id,'chg',`${pName(c.by)} ${isNew?'added':'changed'} ${c.item} — waiting for your approval: ${diffs.join(' · ').slice(0,180)}`,c.item);flash('Sent to the manager for approval. The log changes once it is approved.');EDIT=null;closeDlg();return}
+ await save(kind,doc);await save('chg',{...c,ap:myPid()||'',apAt:Date.now()});audit((isNew?'Added ':'Edited ')+kind.toUpperCase(),x.no||x.t,'',diffs.join(' · ').slice(0,200));if(HAS_AUTOSYNC())note('chgx'+c.id,'chg',`Update the Excel ${kind.toUpperCase()} log: ${c.item} — ${diffs.join(' · ').slice(0,200)}`,c.item);
  const nc=kind==='e1'?e1s(x):x.st,oc=old?(kind==='e1'?e1s(old):old.st):'';if((nc==='C'||nc==='D')&&nc!==oc)note('cd'+hsh(k+nc+Date.now()),'late',`${x.no||x.t}: coded ${nc} (${gName(x.g)})`,x.no);
  EDIT=null;closeDlg();
 }
-async function deleteItem(){const {kind,i}=EDIT,x=(kind==='e1'?E1:E2)[i];if(!x||!x.id)return;await del(kind,x.id);audit('Deleted '+kind.toUpperCase(),x.no||x.t,rvTxt(x),'');EDIT=null;closeDlg()}
+async function deleteItem(){const {kind,i}=EDIT,x=(kind==='e1'?E1:E2)[i];if(!x||!x.id)return;const c={id:'c'+uid(),kind,k:x._k||x.k,docId:x.id,type:'del',fields:[],doc:toDoc(x,kind,x._k||x.k),diffs:['delete'],item:x.no||x.t,by:myPid()||'',ts:Date.now(),st:isMgr()?'approved':'pending'};
+ if(!isMgr()){await save('chg',c);note('chg'+c.id,'chg',`${pName(c.by)} wants to delete ${c.item} from ${kind.toUpperCase()} — waiting for your approval`,c.item);flash('Sent to the manager for approval.');EDIT=null;closeDlg();return}
+ await save('chg',{...c,ap:myPid()||'',apAt:Date.now()});await del(kind,x.id);audit('Deleted '+kind.toUpperCase(),x.no||x.t,rvTxt(x),'');EDIT=null;closeDlg()}
 function closeDlg(){try{$('#dlg').close()}catch(e){$('#dlg').removeAttribute('open')}}
 
 // ---------- automatic events (written by the manager's view; fixed ids so they never repeat)
@@ -680,7 +686,7 @@ function vDash(){
   [k.ll.length,'Long-lead materials not yet submitted','','#e2',0],[k.due.length,'Drawings due within 14 days, not submitted','','#e1',0],
   [(k.c1.UR||0)+(k.c2.UR||0),'Waiting for consultant response','E1 '+(k.c1.UR||0)+' · E2 '+(k.c2.UR||0),'',0]].filter(a=>a[0]>0).sort((a,b)=>b[4]-a[4]);
  LASTAL=al;const nextPO=k.noPO.filter(x=>x.pop).sort((a,b)=>a.pop.localeCompare(b.pop)).slice(0,5);
- return `${SCOPED(myRole())&&!isDC()?(myDisc()?`<div class="msg">You see your disciplines only: ${esc(myDisc().map(gName).join(', '))}.</div>`:'<div class="msg">No disciplines are set for you yet — ask the manager to set them in Settings.</div>'):''}${liveBanner()}<div class="hero"><div><h1>Technical Office overview</h1><p>Civil Defense Building · <span class="n">E1 ${fd(ROWD.e1)} · E2 ${fd(ROWD.e2)}</span> · ${esc(SRC)} · Planned dates: ${planSrc()==='xer'?'P6 XER ('+fd(XER.dataDate)+')':'logs'}</p></div><p class="note">Codes are the consultant's replies as recorded by Document Control in the E1/E2 logs.</p></div>
+ return `${SCOPED(myRole())&&!isDC()?(myDisc()?`<div class="msg">You see your disciplines only: ${esc(myDisc().map(gName).join(', '))}.</div>`:'<div class="msg">No disciplines are set for you yet — ask the manager to set them in Settings.</div>'):''}${syncAlarm()}${liveBanner()}<div class="hero"><div><h1>Technical Office overview</h1><p>Civil Defense Building · <span class="n">E1 ${fd(ROWD.e1)} · E2 ${fd(ROWD.e2)}</span> · ${esc(SRC)} · Planned dates: ${planSrc()==='xer'?'P6 XER ('+fd(XER.dataDate)+')':'logs'}</p></div><p class="note">Codes are the consultant's replies as recorded by Document Control in the E1/E2 logs.</p></div>
  ${noPeople()}
  ${offCard()}
  <section class="sec">${snapCard()}</section>
@@ -698,6 +704,7 @@ function vDash(){
   <div class="card"><h3>Control</h3><ul class="al"><li class="${R.diff.length?'hi':''}"><b class="n">${nf(R.diff.length)}</b><p><a href="#e1" data-acxf="DIFF">Aconex differences</a><small>${R.date?'Aconex data '+fd(R.date):'No Aconex export uploaded yet — upload it in Sources & sync'}</small></p></li>
   <li class="${LI.length?'hi':''}"><b class="n">${nf(LI.length)}</b><p><a href="#just">Late against target</a>${own?`<small>${esc(own)}</small>`:''}</p></li>
   <li class="${jw?'hi':''}"><b class="n">${nf(jw)}</b><p><a href="#just">Justifications waiting for you</a></p></li>
+  <li class="${chgPending().length?'hi':''}"><b class="n">${nf(chgPending().length)}</b><p><a href="#sync">App changes waiting for your approval</a>${chgBehind().length?`<small>${chgBehind().length} approved, not in the Excel log yet</small>`:''}</p></li>
   <li><b class="n">${nf((R.onlyA||[]).length+(R.nf||[]).length)}</b><p><a href="#e1" data-acxf="NF">Needs your decision (number matching)</a><small>On Aconex but not in the log, or submitted in the log but not found on Aconex</small></p></li></ul></div></div>`})()}
  <div class="grid two"><div class="card"><h3>Critical alerts</h3><ul class="al">${al.map(a=>`<li class="${a[4]?'hi':''}"><b class="n">${nf(a[0])}</b><p>${a[3]?`<a href="${a[3].split(':')[0]}"${a[3].includes(':')?` data-acxf="${a[3].split(':')[1]}"`:''}>${a[1]}</a>`:a[1]}${a[2]?`<small>${esc(a[2])}</small>`:''}</p></li>`).join('')||'<li><p>None</p></li>'}</ul></div>
  <div class="card"><h3>PO follow-up</h3><div class="kp" style="margin-bottom:12px"><div class="hot"><b class="n">${nf(k.noPO.length)}</b><span>No PO number</span></div><div><b class="n">${nf(k.appr.length-k.noPO.length)}</b><span>Has PO number</span></div></div>
@@ -900,9 +907,32 @@ function vNotes(){
  <div class="list">${a.map(n=>`<div class="it ${n.ts>rt?'unread':''}"><span class="tag" style="background:var(--${n.kind==='late'||n.kind==='aconex'?'D':n.kind==='just'?'UR':n.kind==='order'?'gold':'pri'})">${esc(n.kind.slice(0,3))}</span><div><div class="t">${refLinks(n.text)}</div><div class="m"><span class="n">${new Date(n.ts).toLocaleString('en-GB')}</span>${delBtn('notes',n,1)}</div></div></div>`).join('')||'<p class="cnt" style="padding:12px 0">None</p>'}</div></section>`;
 }
 // ---------- sources & sync
+// ---------- changes made in the app: approval by the manager, then kept until the Excel log shows them
+const HAS_AUTOSYNC=()=>!!COL.settings.find(s=>s.id==='autosync');
+const chgPending=()=>COL.chg.filter(c=>c.st==='pending').sort((a,b)=>a.ts-b.ts);
+const chgBehind=()=>COL.chg.filter(c=>c.st==='approved'&&!c.excelOk).sort((a,b)=>a.ts-b.ts);
+async function chgDecide(id,ok){if(!isMgr())return;const c=COL.chg.find(x=>x.id===id);if(!c||c.st!=='pending')return;
+ if(!ok){await save('chg',{...c,st:'rejected',ap:myPid()||'',apAt:Date.now()});audit('Change rejected ('+c.kind.toUpperCase()+')',c.item,'',(c.diffs||[]).join(' · ').slice(0,200));note('chgr'+c.id,'chg',`Not approved: ${c.item} — ${(c.diffs||[]).join(' · ').slice(0,160)}`,c.item);return}
+ const L=c.kind==='e1'?E1ALL:E2ALL,cur=L.find(x=>x.id===c.docId);
+ if(c.type==='del'){if(cur)await del(c.kind,c.docId)}
+ else if(c.type==='new'||!cur)await save(c.kind,{...c.doc,ts:Date.now(),by:c.by,src:'app (approved)'});
+ else{const base=toDoc(cur,c.kind,cur._k||cur.k),pk={};(c.fields||[]).forEach(f=>pk[f]=c.doc[f]===undefined?null:c.doc[f]);await save(c.kind,{...base,...pk,id:c.docId,ord:cur.ord,ts:Date.now(),by:c.by,src:'app (approved)'})}
+ await save('chg',{...c,st:'approved',ap:myPid()||'',apAt:Date.now()});audit('Change approved ('+c.kind.toUpperCase()+')',c.item,'',(c.diffs||[]).join(' · ').slice(0,200));
+ note('chga'+c.id,'chg',`Approved: ${c.item} — ${(c.diffs||[]).join(' · ').slice(0,160)}.${HAS_AUTOSYNC()?' Document Control: update the Excel '+c.kind.toUpperCase()+' log too.':''}`,c.item)}
+function chgCard(){const P=chgPending(),B=chgBehind(),M=isMgr(),me=myPid();if(!P.length&&!B.length)return '';
+ const row=(c,act)=>`<div class="it"><span class="tag" style="background:var(--${c.type==='del'?'D':c.type==='new'?'A':'UR'})">${c.kind.toUpperCase()}</span><div><div class="t">${esc(c.item)} <span class="cnt" style="margin:0">· ${c.type==='new'?'new item':c.type==='del'?'delete':'edit'}</span></div><div class="m"><span>${esc(first(pName(c.by))||'—')}</span><span>${new Date(c.ts).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</span></div><div class="cnt" style="margin:4px 0 0;color:var(--ink)">${(c.diffs||[]).map(esc).join('<br>')}</div>${act}</div></div>`;
+ return `<div class="card" style="margin-bottom:14px;border-inline-start:4px solid var(--brand)"><h3 style="margin-top:0">Changes made in the app</h3><p class="cnt" style="margin:0 0 6px">The Excel logs are the master. A change made here goes to the manager first; once approved it shows in the app and stays until the Excel log has it too.</p>
+ ${P.length?`<p style="font-weight:600;margin:10px 0 0">Waiting for approval <span class="pill n">${P.length}</span></p><div class="list flat">${P.map(c=>row(c,M?`<div class="act"><button type="button" class="btn sm" data-chgok="${esc(c.id)}">✓ Approve</button><button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-chgno="${esc(c.id)}">✕ Reject</button></div>`:c.by===me?'<div class="cnt">Waiting for the manager.</div>':'')).join('')}</div>`:''}
+ ${B.length?`<p style="font-weight:600;margin:12px 0 0">Approved — not in the Excel log yet <span class="pill n">${B.length}</span></p><div class="list flat">${B.map(c=>row(c,`<div class="act">${M||canEditLog()?`<button type="button" class="btn sm" style="background:var(--NS);color:var(--ink)" data-chgdone="${esc(c.id)}">Done in Excel</button>`:''}</div>`)).join('')}</div><p class="cnt">The automatic sync keeps these until the Excel log shows the same values, then clears them by itself.</p>`:''}</div>`}
+function syncStatus(){const s=COL.settings.find(x=>x.id==='autosync');if(!s)return `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">Automatic sync from OneDrive</h3><p class="cnt" style="margin:0">Not set up yet. Once the OneDrive links and the Firebase key are added on GitHub, the E1 and E2 logs update here every 15 minutes.</p></div>`;
+ const ago=m=>m<1?'just now':m<60?Math.round(m)+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' days ago',mins=(Date.now()-(s.lastRun||0))/6e4;
+ const ln=k=>{const r=s[k]||{};return `<li class="${r.ok?'':'hi'}"><b class="n">${r.ok?'✓':'!'}</b><p>${k.toUpperCase()} ${r.ok?`— ${nf(r.rows||0)} rows · last change: ${nf(r.add||0)} new, ${nf(r.chg||0)} changed, ${nf(r.del||0)} removed${r.behind?` · ${r.behind} approved app change(s) not in Excel yet`:''}`:`— <span class="late">${esc(r.msg||'not synced')}</span>`}</p></li>`};
+ const stale=mins>75;
+ return `<div class="card" style="margin-bottom:14px${stale||!(s.e1||{}).ok||!(s.e2||{}).ok?';border-inline-start:4px solid var(--D)':''}"><h3 style="margin-top:0">Automatic sync from OneDrive</h3><p class="cnt" style="margin:0 0 6px">Every 15 minutes. Last run <b>${ago(mins)}</b>${s.lastOk?` · last good sync ${ago((Date.now()-s.lastOk)/6e4)}`:''}.</p>${stale?'<div class="msg" style="color:var(--D)">The sync has not run for more than an hour. Open GitHub → vcc-tracker → Actions and check that "Sync from OneDrive" is enabled.</div>':''}<ul class="al">${ln('e1')}${ln('e2')}</ul>${!(s.e1||{}).ok||!(s.e2||{}).ok?'<p class="cnt">If a link stopped working: make a new "Anyone with the link — can view" link in OneDrive, then on GitHub open vcc-tracker → Settings → Secrets and variables → Actions, and update E1_URL or E2_URL.</p>':''}</div>`}
+const syncAlarm=()=>{const s=COL.settings.find(x=>x.id==='autosync');if(!s||!(isMgr()||canEditLog()))return '';const bad=(Date.now()-(s.lastRun||0))/6e4>75||!(s.e1||{}).ok||!(s.e2||{}).ok;return bad?`<div class="msg" style="border-inline-start:4px solid var(--D)">⚠ The automatic sync from OneDrive has a problem. <a href="#sync" style="color:var(--pri);font-weight:600">See Sources &amp; sync →</a></div>`:''};
 function vSync(){
  const R=runAcx(),re=revErrors(),nn=E1.filter(x=>!x.no),st=[['Live E1 / E2 log',LIVE.e1&&LIVE.e2?1:0,'Kept in the app. Edited directly by Document Control, or synced from an uploaded Excel log. Export any time.'],['Aconex',0,'Postponed. Document Control records the Aconex codes and dates in the E1/E2 logs, so the logs are the single source.'],['Primavera P6 (XER)',XER?1:0,XER?'Loaded for comparison; planned dates come from '+(planSrc()==='xer'?'the XER':'the logs')+'.':'Optional: upload the XER to compare it with the logs, or to take the planned dates from it.'],['DataInsert (PO, MR, vendors)',0,'Needs an export or access to DataInsert.'],['SharePoint / OneDrive (automatic sync)',0,'Needs an app registration in Microsoft Entra by IT, plus a small server to read the files.'],['Outlook / Microsoft 365',0,'Later, through the same app registration, to send delay emails.'],['WhatsApp',0,'Needs a WhatsApp Business account.']];
- return `<section class="sec"><h2>Sources & sync</h2><p class="lead">${esc(SRC)}. The app is the source of truth for E1 and E2: everyone sees the same data, on any device, as soon as it is saved.</p>
+ return `<section class="sec"><h2>Sources & sync</h2><p class="lead">${esc(SRC)}. The online Excel logs (E1 and E2 on OneDrive) are the master: the app follows them. A change made in the app goes to the manager for approval first.</p>${syncStatus()}${chgCard()}
  <div class="grid two">${['e1','e2'].map(k=>{const docs=COL[k]||[],last=docs.reduce((a,d)=>d.ts>(a?a.ts:0)?d:a,null);return `<div class="card"><h3>${k==='e1'?'E1 — shop drawings':'E2 — material submittals'} <span class="pill">${LIVE[k]?'Live':'Not started'}</span></h3><div class="row"><span>Items</span><span class="n">${nf((k==='e1'?E1:E2).length)}</span></div><div class="row"><span>Last change</span><span class="n">${last?new Date(last.ts).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+' · '+esc(pName(last.by)):'—'}</span></div><div class="row"><span>Last source</span><span>${last?esc(last.src||''):'bundled copy 07-12-2026'}</span></div><div class="act">${exportBtns(k)}</div></div>`}).join('')}</div>
  ${canEditLog()&&DB&&(!LIVE.e1||!LIVE.e2)?`<div class="msg" style="margin-top:12px">One time only: upload today's E1 and E2 logs below (each on its own)${HOSTED?'. The data and the Excel layout are kept in the database, behind sign-in.':', or start a log from the 07-12-2026 copy.'} ${HOSTED?'':['e1','e2'].filter(k=>!LIVE[k]).map(k=>`<button type="button" class="btn sm" data-startlive="${k}">Start ${k.toUpperCase()} from the 07-12 copy</button>`).join(' ')}</div>`:''}
  <form class="f" onsubmit="return false" style="margin-top:14px"><label class="w">Sync from Excel — upload the E1 or E2 log after editing it<input type="file" id="syncfile" accept=".xlsx" ${canEditLog()&&DB?'':'disabled'}></label><p class="w cnt" style="margin:0">Document Control can edit drawings and materials straight in the app, or keep working in Excel and upload the log here. You see every change before it is applied, and each sync is recorded in the audit log. ${canEditLog()?'':'Only the manager or document control can sync.'}</p><div class="w cnt" id="syncmsg">${esc(SYNCMSG)}</div></form>${syncCard()}</section>
@@ -1394,6 +1424,9 @@ M.addEventListener('click',e=>{
  if(b=g('[data-acxf]')){ui.e1.s=b.dataset.acxf;ui.e1.g='all';ui.e1.q='';ui.e1.n=40;if(location.hash==='#e1'){e.preventDefault();flip=true;render();scrollTo(0,0)}return}
  if(b=g('[data-signout]')){window.VCC_HOST&&window.VCC_HOST.signOut&&window.VCC_HOST.signOut();return}
  if(b=g('[data-install]')){const ev=window.VCC_INSTALL;if(ev){ev.prompt();ev.userChoice.finally(()=>{window.VCC_INSTALL=null;render()})}return}
+ if(b=g('[data-chgok]')){chgDecide(b.dataset.chgok,true);return}
+ if(b=g('[data-chgno]')){chgDecide(b.dataset.chgno,false);return}
+ if(b=g('[data-chgdone]')){const c=COL.chg.find(x=>x.id===b.dataset.chgdone);if(c)save('chg',{...c,excelOk:true,excelAt:Date.now(),excelBy:myPid()||''});return}
  if(b=g('[data-padd]')){personDlg(null);return}
  if(b=g('[data-pedit]')){personDlg(b.dataset.pedit);return}
  if(b=g('[data-guest]')){guestOK=true;flip=true;render();return}
