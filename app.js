@@ -713,8 +713,8 @@ function e2Sum(){const IT=items(),grp=x=>x.w==='Staircase'?'Staircase T11':(x.id
  const lead=w=>{const a=IT.filter(x=>iLead(x)===w);return [a.filter(x=>iSt(x)!=='NS').length,a.length]};
  // PO: every unique item counts, also those with no long/short lead in the log (listed under the card as a problem)
  const ALL=E2.some(x=>x.u!==undefined)?E2.filter(x=>x.u===1):E2,nolead=ALL.filter(x=>x.u!==undefined&&x.il==='');
- // a material counts as PO issued if any of its vendor rows (same sheet + package) has a PO date
- const pk=x=>x.g+'|'+(x.bl||x.t),POK=new Set(E2.filter(x=>x.poa).map(pk));
+ // a material counts as PO issued if any of its vendor rows (same sheet + description) has a PO date
+ const pk=x=>x.g+'|'+x.t.toLowerCase().replace(/\s+/g,' '),POK=new Set(E2.filter(x=>x.poa).map(pk));
  return {rows:o,ll:lead('long'),sl:lead('short'),po:[ALL.filter(x=>x.poa||POK.has(pk(x))).length,ALL.length],nolead}}
 function offCard(){const s1=e1Sum(),s2=e2Sum(),th=a=>'<tr>'+a.map(x=>`<th>${x}</th>`).join('')+'</tr>';
  const td=(a,c)=>`<tr class="${c||''}">`+a.map((x,i)=>`<td class="${i?'n':''}">${typeof x==='number'?nf(x):esc(x)}</td>`).join('')+'</tr>';
