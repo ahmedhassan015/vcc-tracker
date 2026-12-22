@@ -1002,7 +1002,9 @@ const readTs=()=>{try{return +localStorage.getItem('vcc-read-'+(ME||'x'))||0}cat
 let delAsk=null;
 function delBtn(col,x,small){const me=myPid();if(!(isMgr()||(col==='posts'&&x.by&&x.by===me)))return '';const k=col+':'+x.id,on=delAsk===k;return `<button type="button" data-del2="${esc(k)}" style="${small?'height:26px;padding:0 8px;font-size:12px;':''}border:1px solid var(--line);border-radius:8px;background:${on?'var(--D)':'var(--card)'};color:${on?'#fff':'var(--mut)'}">${on?'Confirm delete':'Delete'}</button>`}
 async function softDel(col,id){const x=COL[col].find(y=>y.id===id);if(!x)return;await save(col,{...x,deleted:true,delBy:myPid()||'',delTs:Date.now()});audit((col==='posts'?'Post':'Notification')+' deleted',String(x.item||x.id),String(x.text||'').slice(0,120),'')}
-function bell(){try{hdrIcons()}catch(e){}const b=$('#bellN');if(!b)return;const rt=readTs(),n=myNotes().filter(x=>x.ts>rt).length;b.textContent=n>99?'99+':n;b.hidden=!n}
+// routine "E1/E2 updated from OneDrive" notes stay on the Notifications page only; sync problems still ring the bell
+const quietNote=n=>/^as-e[12]-\d+$/.test(n.id||'');
+function bell(){try{hdrIcons()}catch(e){}const b=$('#bellN');if(!b)return;const rt=readTs(),n=myNotes().filter(x=>x.ts>rt&&!quietNote(x)).length;b.textContent=n>99?'99+':n;b.hidden=!n}
 setInterval(()=>{try{hdrIcons()}catch(e){}},30000);
 setTimeout(()=>{const o=document.getElementById('outBtn');if(o){if(!(window.VCC_HOST&&window.VCC_HOST.hosted))o.hidden=true;o.addEventListener('click',e=>{e.preventDefault();if(window.VCC_HOST&&window.VCC_HOST.signOut)window.VCC_HOST.signOut()})}},0);
 // ---------- header: sync starts at once; notifications and messages open a drop-down of what is new
@@ -1014,7 +1016,7 @@ let HPOP='';
 const hpAgo=ts=>{const m=(Date.now()-ts)/6e4;return m<1?'just now':m<60?Math.round(m)+' min':m<1440?Math.round(m/60)+' h':new Date(ts).toLocaleDateString('en-GB',{day:'2-digit',month:'short'})};
 function hpClose(){HPOP='';const p=$('#hpop');if(p){p.hidden=true;p.innerHTML=''}}
 function hpOpen(k){const p=$('#hpop');if(!p)return;if(HPOP===k){hpClose();return}HPOP=k;let h='';
- if(k==='notes'){const rt=readTs(),all=myNotes().sort((a,b)=>b.ts-a.ts),nw=all.filter(n=>n.ts>rt),show=(nw.length?nw:all).slice(0,15);
+ if(k==='notes'){const rt=readTs(),all=myNotes().filter(n=>!quietNote(n)).sort((a,b)=>b.ts-a.ts),nw=all.filter(n=>n.ts>rt),show=(nw.length?nw:all).slice(0,15);
   h=`<h4>Notifications${nw.length?` <span class="cnt" style="margin:0">${nw.length} new</span>`:''}</h4>${show.map(n=>`<button type="button" class="hi ${n.ts>rt?'new':''}" data-hpn="${esc(n.id)}"><span class="dot ${n.ts>rt?'':'o'}"></span><span><span class="tx">${esc(String(n.text||''))}</span><span class="tm">${hpAgo(n.ts)}</span></span></button>`).join('')||'<div class="em">No notifications yet.</div>'}${nw.length?'':(all.length?'<div class="em" style="padding:6px 14px 10px">Nothing new — showing the latest.</div>':'')}<button type="button" class="ft" data-hpgo="notes">See all notifications</button>`;
   setTimeout(()=>{try{localStorage.setItem('vcc-read-'+(ME||'x'),Date.now())}catch(e){}bell()},1200)}
  else{const me=MY_EM(),rows=Object.values(C2.th).map(T=>{const other=(T.e||[]).find(x=>x!==me)||'',pid=emPid(other);return {T,pid,u:c2Unread(T.id),L:c2Last(T)}}).filter(r=>r.pid&&r.L).sort((a,b)=>(b.u?1:0)-(a.u?1:0)||(b.T.ts||0)-(a.T.ts||0)).slice(0,12),nu=rows.filter(r=>r.u).length;
