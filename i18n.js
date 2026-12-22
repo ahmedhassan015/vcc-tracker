@@ -104,7 +104,7 @@ const AR={
 "more than a week ago":"من أكتر من أسبوع",
 "Backup: packing…":"النسخة: بيتجمّع…",
 "Could not make the backup — check your connection and try again.":"النسخة ماتعملتش — اتأكد من النت وجرّب تاني.",
-'Showing the whole history.':'بيعرض التاريخ كله.','Loading the older records…':'بحمّل السجلات القديمة…','Only the last 60 days are loaded, to keep the app fast and inside the free plan.':'بيتحمّل آخر 60 يوم بس، عشان الأبلكيشن يفضل سريع وجوه الخطة المجانية.','lat':'تأخير','jus':'تبرير','syn':'مزامنة','chg':'تعديل','ord':'أمر','aco':'Aconex','To put the app on your home screen: in Chrome tap ⋮ →':'عشان تحط الأبلكيشن على الشاشة الرئيسية: في Chrome دوس ⋮ ←','). On iPhone: Share →':'). على الآيفون: مشاركة ←','Add your own email templates in':'ضيف قوالب الإيميل بتاعتك من',', then use them here for anyone on the team.':'، وبعدين استخدمها هنا لأي حد في الفريق.'
+'Showing the whole history.':'بيعرض التاريخ كله.','Loading the older records…':'بحمّل السجلات القديمة…','Only the last 60 days are loaded, to keep the app fast and inside the free plan.':'بيتحمّل آخر 60 يوم بس، عشان الأبلكيشن يفضل سريع وجوه الخطة المجانية.','PO issued · of approved materials':'أوامر شراء صادرة · من المواد المعتمدة','of approved materials':'من المواد المعتمدة','lat':'تأخير','jus':'تبرير','syn':'مزامنة','chg':'تعديل','ord':'أمر','aco':'Aconex','To put the app on your home screen: in Chrome tap ⋮ →':'عشان تحط الأبلكيشن على الشاشة الرئيسية: في Chrome دوس ⋮ ←','). On iPhone: Share →':'). على الآيفون: مشاركة ←','Add your own email templates in':'ضيف قوالب الإيميل بتاعتك من',', then use them here for anyone on the team.':'، وبعدين استخدمها هنا لأي حد في الفريق.'
 };
 // dynamic text: numbers, times, counts
 const PAT=[
