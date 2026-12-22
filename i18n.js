@@ -142,7 +142,7 @@ function walk(root){if(LANG!=='ar'||!root)return;const it=document.createTreeWal
  root.querySelectorAll&&root.querySelectorAll('[placeholder],[title],[aria-label]').forEach(el=>{['placeholder','title','aria-label'].forEach(a=>{const v=el.getAttribute(a);if(v){const r=TR(v);if(r!==null&&r!==v)el.setAttribute(a,r)}})})}
 let busy=false,pend=false;
 const run=()=>{if(busy){pend=true;return}busy=true;requestAnimationFrame(()=>{try{walk(document.body)}catch(e){}busy=false;if(pend){pend=false;run()}})};
-function apply(){const h=document.documentElement;h.lang=LANG;h.dir=LANG==='ar'?'rtl':'ltr';document.body&&document.body.classList.toggle('ar',LANG==='ar');const b=document.getElementById('langBtn');if(b){b.textContent=LANG==='ar'?'AR':'EN';b.title=LANG==='ar'?'English':'عربي'}if(LANG==='ar')run()}
+function apply(){const h=document.documentElement;h.lang=LANG;h.dir=LANG==='ar'?'rtl':'ltr';document.body&&document.body.classList.toggle('ar',LANG==='ar');const b=document.getElementById('langBtn');if(b){b.textContent=LANG==='ar'?'EN':'AR';b.title=LANG==='ar'?'English':'عربي'}if(LANG==='ar')run()}
 window.VCC_LANG={get:()=>LANG,t:s=>LANG==='ar'?(TR(String(s))??s):s,set(l){LANG=l==='ar'?'ar':'en';try{localStorage.setItem('vcc-lang',LANG)}catch(e){}if(LANG==='en'){location.reload();return}apply()}};
 // confirm boxes and the page title follow the language too
 const C0=window.confirm.bind(window);window.confirm=m=>C0(LANG==='ar'?(TR(String(m))??m):m);
