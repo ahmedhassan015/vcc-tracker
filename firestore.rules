@@ -208,6 +208,13 @@ service cloud.firestore {
     }
     // the GitHub key for the "Sync now" button: Document Control and managers use it, only managers change it
     match /secrets/{id} { allow read: if isLog(); allow write: if isMgr(); }
+    // online users: each person writes only their own "last seen" record; only managers read the list
+    match /presence/{e} {
+      allow read: if isMgr();
+      allow write: if isMember() && e == em() && request.resource.data.e == em()
+        && request.resource.data.keys().hasOnly(['e', 'pid', 'n', 'ts', 'off', 'dev'])
+        && request.resource.data.ts is number;
+    }
     match /kpi/{id} { allow read: if isMember(); allow write: if isMgr(); }
     match /xer/{id} { allow read: if isMember(); allow write: if page('plan'); }
 

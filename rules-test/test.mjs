@@ -185,6 +185,17 @@ await t('sync request: DC', W(dc, 'settings/syncreq', { id: 'syncreq', ts: 1, by
 await t('sync request: engineer', W(amr, 'settings/syncreq', { id: 'syncreq', ts: 2, by: 'amr' }), false);
 await t('key settings line: DC cannot', W(dc, 'settings/ghkey', { id: 'ghkey', set: false }), false);
 
+// ---- online users
+await t('online: engineer writes own', W(amr, 'presence/amr@x.com', { e: 'amr@x.com', pid: 'p', n: 'N', ts: 5, off: false, dev: 'phone' }), true);
+await t('online: engineer cannot write for another', W(amr, 'presence/dc@x.com', { e: 'dc@x.com', pid: 'p', n: 'N', ts: 5, off: false, dev: 'phone' }), false);
+await t('online: engineer cannot fake email field', W(amr, 'presence/amr@x.com', { e: 'dc@x.com', pid: 'p', n: 'N', ts: 5, off: false, dev: 'phone' }), false);
+await t('online: no extra fields', W(amr, 'presence/amr@x.com', { e: 'amr@x.com', pid: 'p', n: 'N', ts: 5, off: false, dev: 'phone', role: 'Manager' }), false);
+await t('online: stranger cannot write', W(stranger, 'presence/nobody@x.com', { e: 'nobody@x.com', pid: 'p', n: 'N', ts: 5, off: false, dev: 'phone' }), false);
+await t('online: engineer cannot read the list', Q(amr, 'presence'), false);
+await t('online: engineer cannot read own record', G(amr, 'presence/amr@x.com'), false);
+await t('online: manager reads the list', Q(m2, 'presence'), true);
+await t('online: owner reads the list', Q(own, 'presence'), true);
+
 // ---- second owner (Abdelrahman)
 await t('co-owner: all daily updates', Q(co, 'updates'), true);
 await t('co-owner: all notifications', Q(co, 'notes'), true);
