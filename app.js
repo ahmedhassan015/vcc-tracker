@@ -87,7 +87,7 @@ const ACCESS={
  Planning:['dash','ir','plan','chat','rfi','issues','e1','e2','po','meet','notes','settings'],
  Viewer:['dash','chat','rfi','issues','e1','e2','po','meet','notes','settings']};
 const pagesOf=p=>{if(!p)return null;return Array.isArray(p.pages)?p.pages.concat(['dash','settings']):(ACCESS[p.role]||ACCESS.Viewer)};
-const canSee=r=>{if(IS_OWNER||isMgr())return true;if(r==='online')return false;if(r==='sync'&&canEditLog())return true;const p=person(myPid());const a=p?pagesOf(p):(ACCESS[myRole()]||ACCESS.Viewer);return a==='*'||a.includes(r)};
+const canSee=r=>{if(r==='online')return IS_OWNER||myRole()==='Manager';if(IS_OWNER||isMgr())return true;if(r==='sync'&&canEditLog())return true;const p=person(myPid());const a=p?pagesOf(p):(ACCESS[myRole()]||ACCESS.Viewer);return a==='*'||a.includes(r)};
 // everyone sees only their own disciplines, except managers, Document Control (log duty) and people the manager lets see everything
 const seesAll=p=>!!p&&(p.allDisc===true||(p.allDisc===undefined&&['Procurement','Planning'].includes(p.role)));
 const scopedMe=()=>!(isMgr()||canEditLog()||seesAll(person(myPid())));
@@ -95,8 +95,8 @@ const SCOPED=()=>scopedMe();
 // ---------- server-side security: each person's permission record (members/{email}); only managers can write it, Firebase checks it on every read and write
 const SECV=2,OWNER_EMAIL=String((window.VCC_CONFIG||{}).ownerEmail||'').toLowerCase(),OWNERS=[OWNER_EMAIL].concat(((window.VCC_CONFIG||{}).coOwners||[]).map(e=>String(e).toLowerCase())).filter(Boolean);
 const discX=d=>{const a=(d||[]).slice();if(a.includes('Civil'))['Staircase','External','Utilities'].forEach(g=>{if(!a.includes(g))a.push(g)});return a};
-function secOf(p){const mgr=['Manager','Developer'].includes(p.role),du=dutiesOf(p).slice(),log=mgr||du.includes('log'),pg=pagesOf(p)||[];return {pid:p.id,mgr,log,all:mgr||log||seesAll(p),du,d:discX(p.d),pg:pg==='*'?['*']:pg.slice(),v:SECV}}
-const secEq=(a,b)=>['pid','mgr','log','all','v'].every(k=>a[k]===b[k])&&['du','d','pg'].every(k=>JSON.stringify(a[k]||[])===JSON.stringify(b[k]||[]));
+function secOf(p){const mgr=['Manager','Developer'].includes(p.role),du=dutiesOf(p).slice(),log=mgr||du.includes('log'),pg=pagesOf(p)||[];return {pid:p.id,mgr,mr:p.role==='Manager',log,all:mgr||log||seesAll(p),du,d:discX(p.d),pg:pg==='*'?['*']:pg.slice(),v:SECV}}
+const secEq=(a,b)=>['pid','mgr','mr','log','all','v'].every(k=>a[k]===b[k])&&['du','d','pg'].every(k=>JSON.stringify(a[k]||[])===JSON.stringify(b[k]||[]));
 let memBusy=false,memAgain=false,ownFix=false;
 async function syncMembers(){if(!HOSTED||!DB||VIEWAS||!isMgr()||!colLive.people||!colLive.members)return;
  if(IS_OWNER&&MY_EM()&&!ownFix&&!COL.people.some(p=>lowE(p.email)===MY_EM())){const q=person(myPid());if(q&&!lowE(q.email)){ownFix=true;await save('people',{...q,email:MY_EM(),emailTs:Date.now()});audit('Owner email added to own row',q.n,'',MY_EM());return}}if(memBusy){memAgain=true;return}memBusy=true;try{
@@ -104,7 +104,7 @@ async function syncMembers(){if(!HOSTED||!DB||VIEWAS||!isMgr()||!colLive.people|
  // only logins the manager created get a record — typing an email never opens access by itself
  for(const m of COL.members.slice()){const r=want[m.id];if(r){if(!secEq(m,r))await DB.collection('members').doc(m.id).set({...m,...r,id:m.id,secTs:Date.now()})}
   else if(m.pid&&!OWNERS.includes(m.id)){if(!person(m.pid)){await DB.collection('members').doc(m.id).delete();audit('Login removed',m.id,'','person removed from the team')}
-   else{const z={pid:'',mgr:false,log:false,all:false,du:[],d:[],pg:[],v:SECV};if(!secEq(m,z)){await DB.collection('members').doc(m.id).set({...m,...z,id:m.id,was:m.pid,secTs:Date.now()});audit('Login access removed',m.id,'','email no longer on the team list')}}}}
+   else{const z={pid:'',mgr:false,mr:false,log:false,all:false,du:[],d:[],pg:[],v:SECV};if(!secEq(m,z)){await DB.collection('members').doc(m.id).set({...m,...z,id:m.id,was:m.pid,secTs:Date.now()});audit('Login access removed',m.id,'','email no longer on the team list')}}}}
 }catch(e){}finally{memBusy=false;if(memAgain){memAgain=false;setTimeout(syncMembers,500)}}}
 // who may read a notification / post / task / justification / RFI (people ids); the manager sees everything anyway
 const RCC=['notes','posts','tasks','just','rfi'];
@@ -1178,7 +1178,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 addEventListener('pagehide',()=>presBeat(true));
 setTimeout(function w(){if(MYEMAIL&&DB)presBeat();else setTimeout(w,3000)},3000);
 // managers listen only while the page is open, to keep reads low
-function presWatch(){const on=route()==='online'&&isMgr()&&DB&&HOSTED;if(on&&!presSub){presSub=DB.collection('presence').onSnapshot(s=>{PRES=s.docs.map(d=>({...d.data(),id:d.id}));presLive=true;if(route()==='online')render()},()=>{presLive=true})}else if(!on&&presSub){presSub();presSub=null}}
+function presWatch(){const on=route()==='online'&&canSee('online')&&DB&&HOSTED;if(on&&!presSub){presSub=DB.collection('presence').onSnapshot(s=>{PRES=s.docs.map(d=>({...d.data(),id:d.id}));presLive=true;if(route()==='online')render()},()=>{presLive=true})}else if(!on&&presSub){presSub();presSub=null}}
 addEventListener('hashchange',presWatch);setInterval(()=>{if(route()==='online'&&!PEND)render()},60000);
 const isOn=r=>r&&!r.off&&Date.now()-r.ts<ONLINE_MS;
 function vOnline(){setTimeout(presWatch,0);
