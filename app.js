@@ -631,7 +631,7 @@ async function snapBlob(sel){sel=sel||[];const d=snapData(),sig=snapSig(sel);if(
  x.fillStyle='#702020';x.fillRect(0,0,W,140);x.fillStyle='#F89808';x.fillRect(0,140,W,8);
  if(LOGO.naturalWidth){x.fillStyle='#fff';x.beginPath();x.roundRect(PAD,26,88,88,14);x.fill();const r=Math.min(72/LOGO.naturalWidth,72/LOGO.naturalHeight);x.drawImage(LOGO,PAD+44-LOGO.naturalWidth*r/2,70-LOGO.naturalHeight*r/2,LOGO.naturalWidth*r,LOGO.naturalHeight*r)}
  x.fillStyle='#fff';x.font='700 40px '+F;x.fillText('Daily management snapshot',PAD+112,72);
- x.font='500 24px '+F;x.fillStyle='#f3d9cf';x.fillText('Civil Defense Building · 811024 · Technical Office',PAD+112,108);
+ x.font='500 24px '+F;x.fillStyle='#f3d9cf';x.fillText('Civil Defense Building · Technical Office',PAD+112,108);
  x.textAlign='right';x.fillStyle='#fff';x.font='700 40px '+F;x.fillText(fd(TODAY),W-PAD,72);x.font='500 22px '+F;x.fillStyle='#f3d9cf';x.fillText(new Date(TODAY).toLocaleDateString('en-GB',{weekday:'long'}),W-PAD,108);x.textAlign='left';
  cols.forEach((c,i)=>{const cx=PAD+i*(COLW+GAP),cy=TOP;x.fillStyle='#fff';x.beginPath();x.roundRect(cx,cy,COLW,colMax,16);x.fill();x.fillStyle=C[c.c]||'#702020';x.fillRect(cx,cy,COLW,6);
   x.font='700 25px '+F;x.fillStyle=C[c.c]||'#702020';x.fillText(c.h,cx+20,cy+46);let y=cy+86;
@@ -982,7 +982,7 @@ let CTSEL={t:'',p:[]},CTOUT=[];
 function ctDraft(){const t=(SET().ctpl||[]).find(x=>x.id===($('#ctT')||{}).value),ps=[...document.querySelectorAll('#ctP input:checked')].map(i=>i.value);CTSEL={t:t?t.id:'',p:ps};
  if(!t||!ps.length){flash('Pick a template and at least one person.');return}
  const mg=pName(myPid())||(ownerP()||{}).n||'Technical Office Manager';
- CTOUT=ps.map(pid=>{const q=person(pid)||{},o={Name:first(q.n||''),Manager:mg,Date:fd(TODAY),Project:'Civil Defense Building · 811024',Discipline:(q.d||[]).map(gName).join(', ')||'—',Role:q.title||q.role||''};return {to:pid,subj:fill(t.s,o),body:fill(t.b,o)}});flip=true;render()}
+ CTOUT=ps.map(pid=>{const q=person(pid)||{},o={Name:first(q.n||''),Manager:mg,Date:fd(TODAY),Project:'Civil Defense Building',Discipline:(q.d||[]).map(gName).join(', ')||'—',Role:q.title||q.role||''};return {to:pid,subj:fill(t.s,o),body:fill(t.b,o)}});flip=true;render()}
 function ctCard(){const L=SET().ctpl||[];if(!isMgr())return '';
  if(!L.length)return `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">Write from a template</h3><p class="cnt" style="margin:0">Add your own email templates in <a href="#settings" style="color:var(--pri);font-weight:600">Settings → Email templates</a>, then use them here for anyone on the team.</p></div>`;
  return `<div class="card" style="margin-bottom:14px"><h3 style="margin-top:0">Write from a template</h3><div class="f" style="box-shadow:none;border:0;padding:0;margin:0"><label>Template<select id="ctT">${L.map(c=>`<option value="${esc(c.id)}" ${CTSEL.t===c.id?'selected':''}>${esc(c.n)}</option>`).join('')}</select></label>
