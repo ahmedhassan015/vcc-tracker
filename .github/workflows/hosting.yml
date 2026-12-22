@@ -1,0 +1,25 @@
+name: Publish the site on Firebase Hosting
+# Same files as GitHub Pages, published at https://civil-defense-tracker.web.app (no "github" in the link).
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['sync/**', 'rules-test/**', '.github/workflows/sync.yml', '.github/workflows/backup.yml']
+  workflow_dispatch: {}
+concurrency: { group: hosting, cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Publish
+        env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}" }
+        run: |
+          printf '%s' "$FIREBASE_SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx --yes firebase-tools@13 deploy --only hosting --project civil-defense-tracker --non-interactive > "$RUNNER_TEMP/out.txt" 2>&1 && echo "published" || { grep -oiE "permission[^.]*|not enabled[^.]*|HTTP Error: [0-9]+|requires[^.]*" "$RUNNER_TEMP/out.txt" | sort -u | head -5; echo "failed"; rm -f "$RUNNER_TEMP/sa.json"; exit 1; }
+          rm -f "$RUNNER_TEMP/sa.json"
