@@ -3,7 +3,7 @@ window.VCC_CONFIG={
   ownerEmail:'ahmedhassan101193@gmail.com',
   coOwners:['abdelrhman.hassan@vision-cc.com'], // full owner rights, same as ownerEmail
   project:'Civil Defense Building · 811024',
-  appUrl:'https://ahmedhassan015.github.io/vcc-tracker/',
+  appUrl:'https://civil-defense-tracker.web.app/',
   firebase:{
     apiKey:'AIzaSyA9nWODpYnnQ8XA18iN9Q8nyATC006b5oM',
     authDomain:'civil-defense-tracker.firebaseapp.com',
