@@ -14,7 +14,8 @@ await env.withSecurityRulesDisabled(async c => {
   await S('members/dc@x.com', rec('dc', { log: true, all: true, du: ['log', 'ir'], pg: ['*'] }));
   await S('members/pro@x.com', rec('pro', { all: true }));
   await S('members/tl@x.com', rec('tl', { du: ['tasks'] }));
-  await S('members/m2@x.com', rec('m2', { mgr: true, log: true, all: true, pg: ['*'] }));
+  await S('members/m2@x.com', rec('m2', { mgr: true, mr: true, log: true, all: true, pg: ['*'] }));
+  await S('members/dev@x.com', rec('dev', { mgr: true, log: true, all: true, pg: ['*'] }));
   for (const [id, role] of [['amr', 'Engineer'], ['sad', 'Engineer'], ['dc', 'Document Control'], ['m2', 'Manager']]) await S('people/' + id, { id, n: id, role, mobile: '' });
   await S('notes/n1', { id: 'n1', text: 'a', rc: ['amr'] }); await S('notes/n2', { id: 'n2', text: 'b', rc: ['sad'] });
   await S('posts/p1', { id: 'p1', by: 'm2', text: '@amr', rc: ['m2', 'amr'] }); await S('posts/p2', { id: 'p2', by: 'm2', text: '@sad', rc: ['m2', 'sad'] });
@@ -41,7 +42,7 @@ await env.withSecurityRulesDisabled(async c => {
 });
 const as = (uid, email) => env.authenticatedContext(uid, { email }).firestore();
 const co = as('uco', 'abdelrhman.hassan@vision-cc.com');
-const amr = as('uamr', 'amr@x.com'), sad = as('usad', 'sad@x.com'), civ = as('uciv', 'civ@x.com'), dc = as('udc', 'dc@x.com'), pro = as('upro', 'pro@x.com'), tl = as('utl', 'tl@x.com'), m2 = as('um2', 'm2@x.com'), own = as('uowner', OWNER), stranger = as('ux', 'nobody@x.com');
+const amr = as('uamr', 'amr@x.com'), sad = as('usad', 'sad@x.com'), civ = as('uciv', 'civ@x.com'), dc = as('udc', 'dc@x.com'), pro = as('upro', 'pro@x.com'), tl = as('utl', 'tl@x.com'), m2 = as('um2', 'm2@x.com'), own = as('uowner', OWNER), stranger = as('ux', 'nobody@x.com'), dev = as('udev', 'dev@x.com');
 const anon = env.unauthenticatedContext().firestore();
 
 let pass = 0, fail = 0;
@@ -195,6 +196,8 @@ await t('online: engineer cannot read the list', Q(amr, 'presence'), false);
 await t('online: engineer cannot read own record', G(amr, 'presence/amr@x.com'), false);
 await t('online: manager reads the list', Q(m2, 'presence'), true);
 await t('online: owner reads the list', Q(own, 'presence'), true);
+await t('online: Developer (manager rights, not Manager role) cannot read', Q(dev, 'presence'), false);
+await t('online: Developer writes own', W(dev, 'presence/dev@x.com', { e: 'dev@x.com', pid: 'dev', n: 'D', ts: 5, off: false, dev: 'computer' }), true);
 
 // ---- second owner (Abdelrahman)
 await t('co-owner: all daily updates', Q(co, 'updates'), true);
